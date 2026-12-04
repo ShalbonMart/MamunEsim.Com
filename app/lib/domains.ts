@@ -25,6 +25,7 @@
  */
 export const TEMPMAIL_DOMAINS: readonly string[] = [
   "mamunesim.com",
+  "esimdealer.store",
 ];
 
 /** The default/primary tempmail domain (first entry of TEMPMAIL_DOMAINS). */

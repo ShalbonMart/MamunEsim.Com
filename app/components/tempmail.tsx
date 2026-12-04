@@ -1,6 +1,6 @@
 import { motion } from "motion/react";
 import {
-  Button, Card, Chip, Drawer, Input, ListBox, Modal, Select, Switch,
+  Accordion, Button, Card, Chip, Drawer, Input, ListBox, Modal, Select, Switch,
 } from "@heroui/react";
 import {
   ArrowLeft, Check, Copy, Dices, Download, History, Inbox, Link2, Mail,
@@ -91,7 +91,7 @@ function DomainControl({
         if (key) onChange(String(key));
       }}
       aria-label="Email domain"
-      className="w-56 max-w-full"
+      className="w-44 max-w-full sm:w-52"
     >
       <Select.Trigger>
         <Select.Value />
@@ -319,7 +319,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
 
   if (!state) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-24 text-center text-muted-foreground">
+      <div className="mx-auto max-w-3xl px-4 py-16 text-center text-muted-foreground">
         Creating your inbox…
       </div>
     );
@@ -434,61 +434,70 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   ];
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
-      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
-        {/* Brand header */}
-        <div className="mb-6 flex items-center gap-3">
+    <div className="mx-auto w-full max-w-5xl px-3 py-4 sm:px-6 sm:py-6">
+      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
+        {/* Compact title row — no hero heading; the tool starts at once. */}
+        <div className="mb-3 flex items-center gap-2.5">
           <img
             src="/logo.png"
             alt="MamunEsim logo"
-            width={44}
-            height={44}
-            className="h-11 w-11 shrink-0 rounded-[22%] shadow-lg shadow-primary/25"
+            width={32}
+            height={32}
+            className="h-8 w-8 shrink-0 rounded-[22%]"
           />
-          <div className="min-w-0">
-            <p className="text-lg font-extrabold leading-tight tracking-tight">
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-base font-bold leading-tight tracking-tight">
               Temporary Mail
-            </p>
-            <p className="truncate text-sm text-muted-foreground">
-              Free private inbox · MamunEsim
+            </h1>
+            <p className="truncate text-xs text-muted-foreground">
+              Free private inbox · receive-only · never expires
             </p>
           </div>
+          <Chip size="sm" variant="soft" color="success" className="shrink-0">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+            <Chip.Label>Live</Chip.Label>
+          </Chip>
+          <Button
+            isIconOnly
+            size="sm"
+            variant="ghost"
+            className="shrink-0"
+            aria-label="Settings"
+            onPress={() => setSettingsOpen(true)}
+          >
+            <SettingsIcon className="h-5 w-5" />
+          </Button>
         </div>
 
-        {/* Address card */}
+        {/* Address card — compact: address, domain, and all actions in one
+            tight shadcn-style card (subtle border, muted surface). */}
         <Card className="overflow-hidden">
-          <Card.Content className="p-6 sm:p-8">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
-                Your Email Address
+          <Card.Content className="p-3.5 sm:p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+                Your email address
               </p>
-              <div className="flex items-center gap-2">
-                <Chip variant="soft" color="success">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-                  <Chip.Label>Live</Chip.Label>
-                </Chip>
-                <Button isIconOnly variant="ghost" aria-label="Settings" onPress={() => setSettingsOpen(true)}>
-                  <SettingsIcon className="h-5 w-5" />
-                </Button>
-              </div>
+              <span className="text-[11px] text-muted-foreground">
+                Private · Receive-only
+              </span>
             </div>
-            <h1 className="mt-3 break-all text-2xl font-extrabold tracking-tight sm:text-4xl">
+            <p className="mt-1 break-all text-lg font-extrabold leading-snug tracking-tight sm:text-2xl">
               {address}
-            </h1>
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            </p>
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Domain
               </span>
               <DomainControl domain={state.domain} onChange={changeDomain} />
             </div>
-            <div className="mt-6 grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap">
-              <Button onPress={copyAddress} className={cn("w-full sm:w-auto", copied && "bg-emerald-500 hover:bg-emerald-500")}>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Button onPress={copyAddress} className={cn("w-full", copied && "bg-emerald-500 hover:bg-emerald-500")}>
                 {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 {copied ? "Copied" : "Copy"}
               </Button>
               <Button
                 variant="outline"
-                className="w-full sm:w-auto"
+                className="w-full"
                 onPress={() => {
                   setCustomName(generateUSAName());
                   setChangeOpen(true);
@@ -496,25 +505,27 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
               >
                 Change
               </Button>
-              <Button variant="outline" className="w-full sm:w-auto" onPress={saveLink}>
+              <Button variant="outline" className="w-full" onPress={saveLink}>
                 <Link2 className="h-4 w-4" /> Save link
               </Button>
-              <Button variant="outline" className="w-full sm:w-auto" onPress={() => setQrOpen(true)}>
+              <Button variant="outline" className="w-full" onPress={() => setQrOpen(true)}>
                 <QrCode className="h-4 w-4" /> QR code
               </Button>
-              <Button variant="outline" className="w-full sm:w-auto" onPress={() => newAddress("usa")}>
-                <Sparkles className="h-4 w-4" /> New USA name
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-1 gap-y-0.5">
+              <span className="text-[11px] text-muted-foreground">New address:</span>
+              <Button size="sm" variant="ghost" onPress={() => newAddress("usa")}>
+                <Sparkles className="h-3.5 w-3.5" /> USA name
               </Button>
-              <Button variant="outline" className="w-full sm:w-auto" onPress={() => newAddress("code")}>
-                <Dices className="h-4 w-4" /> New random code
+              <Button size="sm" variant="ghost" onPress={() => newAddress("code")}>
+                <Dices className="h-3.5 w-3.5" /> Random code
               </Button>
             </div>
-            <p className="mt-4 text-sm text-muted-foreground">Private · Receive-only inbox</p>
           </Card.Content>
         </Card>
 
-        {/* Inbox */}
-        <Card className="mt-6 overflow-hidden">
+        {/* Inbox — the main focus, directly under the address card */}
+        <Card className="mt-4 overflow-hidden">
           <div className="grid md:grid-cols-[2fr_3fr]">
             {/* Message list — on mobile it hides while a message is open
                 (the reader takes over, with a Back button). */}
@@ -524,9 +535,9 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                 selected && "hidden md:block",
               )}
             >
-              <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-4">
-                <p className="flex items-center gap-2 font-bold">
-                  <Inbox className="h-5 w-5 text-primary" /> Inbox {messages.length}
+              <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5 sm:px-4">
+                <p className="flex items-center gap-2 text-sm font-bold">
+                  <Inbox className="h-4 w-4 text-primary" /> Inbox {messages.length}
                 </p>
                 <Button
                   size="sm"
@@ -539,23 +550,23 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                   <RefreshCw className="h-3.5 w-3.5" /> Refresh
                 </Button>
               </div>
-              <div className="flex items-center justify-between px-5 py-2.5 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-border/60 px-3.5 py-1.5 text-[11px] text-muted-foreground sm:px-4">
                 <span>New mail: {messages.filter((m) => !m.read).length}</span>
                 <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
                   Listening for new mail
                 </span>
+                <span className="ml-auto">
+                  Updated {updatedAt ? updatedAt.toLocaleTimeString() : "…"}
+                </span>
               </div>
-              <p className="px-5 pb-2 text-xs text-muted-foreground">
-                Updated {updatedAt ? updatedAt.toLocaleTimeString() : "…"}
-              </p>
               {messages.length === 0 ? (
-                <div className="flex flex-col items-center gap-3 px-6 py-12 text-center text-muted-foreground">
-                  <Mail className="h-10 w-10" />
+                <div className="flex flex-col items-center gap-2 px-5 py-8 text-center text-muted-foreground">
+                  <Mail className="h-8 w-8" />
                   <p className="text-sm font-medium text-foreground">Waiting for your first email</p>
-                  <p className="text-sm">
+                  <p className="text-xs leading-relaxed">
                     Send a message to the address above — it appears here automatically.
-                    Listens for new mail · Auto-refreshes every 5s.
+                    Auto-refreshes every 5s.
                   </p>
                 </div>
               ) : (
@@ -564,31 +575,31 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                     <li key={m.id}>
                       <button
                         className={cn(
-                          "w-full px-5 py-3.5 text-left transition-colors hover:bg-secondary cursor-pointer",
+                          "w-full cursor-pointer px-3.5 py-2.5 text-left transition-colors hover:bg-secondary sm:px-4",
                           selected?.id === m.id && "bg-secondary",
                         )}
                         onClick={() => void openMessage(m)}
                       >
-                        <div className="flex items-start gap-3">
+                        <div className="flex items-start gap-2.5">
                           {settings.avatars && (
-                            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
+                            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">
                               {(m.from.trim()[0] ?? "?").toUpperCase()}
                             </span>
                           )}
                           <span className="min-w-0 flex-1">
-                            <span className={cn("flex items-center gap-2 text-sm", !m.read && "font-bold")}>
-                              <span className="truncate">{m.from}</span>
-                              {!m.read && <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />}
+                            <span className={cn("flex items-baseline gap-2 text-[13px]", !m.read && "font-bold")}>
+                              <span className="min-w-0 flex-1 truncate">{m.from}</span>
+                              {!m.read && <span className="h-1.5 w-1.5 shrink-0 self-center rounded-full bg-primary" />}
+                              <span className="shrink-0 text-[11px] font-normal text-muted-foreground">
+                                {new Date(m.receivedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                              </span>
                             </span>
-                            <span className={cn("block truncate text-sm", !m.read ? "font-semibold" : "text-muted-foreground")}>
+                            <span className={cn("block truncate text-[13px]", !m.read ? "font-semibold" : "text-muted-foreground")}>
                               {m.subject}
                             </span>
                             {m.snippet && (
                               <span className="block truncate text-xs text-muted-foreground">{m.snippet}</span>
                             )}
-                            <span className="block text-xs text-muted-foreground">
-                              {new Date(m.receivedAt).toLocaleString()}
-                            </span>
                           </span>
                         </div>
                       </button>
@@ -598,218 +609,211 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
               )}
             </div>
             {/* Reader — on mobile it only shows once a message is tapped. */}
-            <div className={cn("min-h-64", !selected && "hidden md:block")}>
+            <div className={cn("min-h-48 sm:min-h-64", !selected && "hidden md:block")}>
               {selected ? (
-                <div className="p-6">
+                <div className="p-4 sm:p-5">
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="mb-4 md:hidden"
+                    className="mb-3 md:hidden"
                     onPress={() => setSelected(null)}
                   >
                     <ArrowLeft className="h-4 w-4" /> Back to inbox
                   </Button>
-                  <h3 className="text-lg font-bold">{selected.subject}</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">
+                  <h3 className="text-base font-bold sm:text-lg">{selected.subject}</h3>
+                  <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
                     {selected.from} · {new Date(selected.receivedAt).toLocaleString()}
                   </p>
                   {selectedLoading ? (
-                    <p className="mt-4 text-sm text-muted-foreground">Loading message…</p>
+                    <p className="mt-3 text-sm text-muted-foreground">Loading message…</p>
                   ) : selected.html ? (
                     <iframe
                       title={selected.subject}
                       sandbox=""
                       srcDoc={selected.html}
-                      className="mt-4 h-96 w-full rounded-xl border border-border bg-white"
+                      className="mt-3 h-80 w-full rounded-xl border border-border bg-white sm:h-96"
                     />
                   ) : (
-                    <div className="mt-4 whitespace-pre-wrap text-sm leading-relaxed">
+                    <div className="mt-3 whitespace-pre-wrap text-sm leading-relaxed">
                       {selected.body || selected.snippet}
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="flex h-full flex-col items-center justify-center gap-3 px-6 py-12 text-center text-muted-foreground">
-                  <Mail className="h-10 w-10" />
+                <div className="flex h-full flex-col items-center justify-center gap-2 px-5 py-8 text-center text-muted-foreground">
+                  <Mail className="h-8 w-8" />
                   <p className="text-sm font-medium text-foreground">Select a message</p>
-                  <p className="text-sm">Open any email from the list to read it here.</p>
+                  <p className="text-xs">Open any email from the list to read it here.</p>
                 </div>
               )}
             </div>
           </div>
         </Card>
 
-        {/* Recent inboxes */}
-        <Card className="mt-6 overflow-hidden">
-          <Card.Content className="p-6">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="flex items-center gap-2 font-bold">
-                <History className="h-5 w-5 text-primary" /> Recent inboxes
-              </h3>
-              <Chip size="sm" variant="soft">
-                <Chip.Label>{recents.length}</Chip.Label>
-              </Chip>
-            </div>
-            <p className="mt-1.5 text-sm text-muted-foreground">
-              Addresses you created or opened in this browser — tap one to switch
-              back to its inbox. Mail is stored on the server, so the inbox is
-              exactly as you left it.
-            </p>
-
-            {/* Open an inbox you remember by name */}
-            <div className="mt-4 flex items-center gap-2">
-              <div className="relative min-w-0 flex-1">
-                <Input
-                  value={openName}
-                  onChange={(e) => setOpenName(e.target.value.toLowerCase())}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") openExistingInbox();
-                  }}
-                  placeholder="Open existing inbox — type a name you used before"
-                  className="pr-32"
-                  fullWidth
-                  aria-label="Open existing inbox by name"
-                />
-                <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
-                  @{state.domain}
+        {/* Recent inboxes — compact accordion, collapsed by default so it
+            never pushes the inbox down the page. */}
+        <Accordion className="mt-4" variant="surface">
+          <Accordion.Item id="recent-inboxes">
+            <Accordion.Heading>
+              <Accordion.Trigger>
+                <span className="flex items-center gap-2 text-sm">
+                  <History className="h-4 w-4 text-primary" />
+                  <span className="font-semibold">Recent inboxes</span>
+                  <Chip size="sm" variant="soft">
+                    <Chip.Label>{recents.length}</Chip.Label>
+                  </Chip>
                 </span>
-              </div>
-              <Button onPress={openExistingInbox}>Open</Button>
-            </div>
+                <Accordion.Indicator />
+              </Accordion.Trigger>
+            </Accordion.Heading>
+            <Accordion.Panel>
+              <Accordion.Body>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Addresses you created or opened in this browser — tap one to switch
+                  back to its inbox. Mail is stored on the server, so the inbox is
+                  exactly as you left it.
+                </p>
 
-            {recents.length === 0 ? (
-              <p className="mt-5 text-sm text-muted-foreground">
-                No recent inboxes yet — addresses you create will appear here.
-              </p>
-            ) : (
-              <ul className="mt-4 divide-y divide-border">
-                {recents.map((r) => {
-                  const itemAddress = r.address;
-                  const isCurrent = r.address === address;
-                  return (
-                    <li
-                      key={r.address}
-                      className={cn(
-                        "flex flex-wrap items-center gap-x-3 gap-y-2 py-3",
-                        isCurrent && "rounded-lg bg-secondary/60 px-2",
-                      )}
-                    >
-                      <button
-                        className="min-w-0 flex-1 cursor-pointer text-left"
-                        onClick={() => switchToInbox(r.localPart, r.domain)}
-                      >
-                        <span className="flex items-center gap-2">
-                          <span className="truncate text-sm font-semibold">{itemAddress}</span>
-                          {isCurrent && (
-                            <Chip size="sm" variant="soft" color="success">
-                              <Chip.Label>Current</Chip.Label>
-                            </Chip>
-                          )}
-                        </span>
-                        <span className="block text-xs text-muted-foreground">
-                          Last opened {new Date(r.lastOpenedAt).toLocaleString()}
-                        </span>
-                      </button>
-                      <span className="flex items-center gap-1">
-                        <Button
-                          isIconOnly
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Copy address ${itemAddress}`}
-                          onPress={() => void copyText(itemAddress, "Email address copied")}
-                        >
-                          <Copy className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          isIconOnly
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Copy link for ${itemAddress}`}
-                          onPress={() => void copyText(linkFor(r.localPart, r.domain), "Private link copied")}
-                        >
-                          <Link2 className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          isIconOnly
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Remove ${itemAddress} from recent list`}
-                          onPress={() => {
-                            setRecents(removeRecentInbox(r.address));
-                            showToast("Removed from recent list");
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Card.Content>
-        </Card>
-
-        {/* Marketing strip */}
-        <div className="mt-12 text-center">
-          <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-            Your private temporary mail in one tap
-          </h2>
-          <p className="mx-auto mt-3 max-w-2xl text-muted-foreground">
-            Use a disposable @{state.domain} address for sign-ups and verification codes.
-            Messages arrive live — no sign-up, no spam, no waiting.
-          </p>
-          <div className="mt-6 flex flex-wrap justify-center gap-2.5">
-            {[
-              { icon: Timer, label: "Never expires" },
-              { icon: Zap, label: "Auto 5s" },
-              { icon: ShieldCheck, label: "Receive only" },
-              { icon: Link2, label: "Private link" },
-            ].map((c) => (
-              <Chip key={c.label} variant="soft" size="lg">
-                <c.icon className="h-4 w-4 text-primary" />
-                <Chip.Label>{c.label}</Chip.Label>
-              </Chip>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-8 grid gap-5 sm:grid-cols-3">
-          {[
-            { title: "Private link", text: "Only your private link can open this inbox." },
-            { title: "Live delivery", text: "New messages appear within seconds." },
-            { title: "Safe & ad-free", text: "Nothing is ever sent from your address." },
-          ].map((f) => (
-            <Card key={f.title}>
-              <Card.Content className="p-6">
-                <h3 className="font-bold">{f.title}</h3>
-                <p className="mt-1.5 text-sm text-muted-foreground">{f.text}</p>
-              </Card.Content>
-            </Card>
-          ))}
-        </div>
-
-        {/* Cross-sell */}
-        <h3 className="mt-12 text-2xl font-extrabold">SIM & eSIM</h3>
-        <div className="mt-5 grid gap-5 sm:grid-cols-3">
-          {crossSell.map((p) => (
-            <Card key={p.id} className="transition-all hover:border-primary/50">
-              <Card.Content className="p-6">
-                <Chip size="sm" variant="soft">
-                  <Chip.Label>{p.category}</Chip.Label>
-                </Chip>
-                <h4 className="mt-3 font-bold leading-snug">{p.name}</h4>
-                <p className="mt-1 text-sm text-muted-foreground">{p.detail}</p>
-                <div className="mt-4 flex items-center justify-between">
-                  <span className="text-xl font-extrabold text-primary">{formatBDT(p.price)}</span>
-                  <Link to="/#products" className="text-sm font-semibold text-primary hover:underline">
-                    View details →
-                  </Link>
+                {/* Open an inbox you remember by name */}
+                <div className="mt-3 flex items-center gap-2">
+                  <div className="relative min-w-0 flex-1">
+                    <Input
+                      value={openName}
+                      onChange={(e) => setOpenName(e.target.value.toLowerCase())}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") openExistingInbox();
+                      }}
+                      placeholder="Open existing inbox — type a name"
+                      className="pr-28 sm:pr-32"
+                      fullWidth
+                      aria-label="Open existing inbox by name"
+                    />
+                    <span className="pointer-events-none absolute right-3 top-1/2 max-w-24 truncate text-xs text-muted-foreground sm:right-4 sm:max-w-none sm:text-sm">
+                      @{state.domain}
+                    </span>
+                  </div>
+                  <Button onPress={openExistingInbox}>Open</Button>
                 </div>
-              </Card.Content>
-            </Card>
+
+                {recents.length === 0 ? (
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    No recent inboxes yet — addresses you create will appear here.
+                  </p>
+                ) : (
+                  <ul className="mt-2 divide-y divide-border">
+                    {recents.map((r) => {
+                      const itemAddress = r.address;
+                      const isCurrent = r.address === address;
+                      return (
+                        <li
+                          key={r.address}
+                          className={cn(
+                            "flex flex-wrap items-center gap-x-2 gap-y-1 py-2",
+                            isCurrent && "rounded-lg bg-secondary/60 px-2",
+                          )}
+                        >
+                          <button
+                            className="min-w-0 flex-1 cursor-pointer text-left"
+                            onClick={() => switchToInbox(r.localPart, r.domain)}
+                          >
+                            <span className="flex items-center gap-2">
+                              <span className="truncate text-[13px] font-semibold">{itemAddress}</span>
+                              {isCurrent && (
+                                <Chip size="sm" variant="soft" color="success">
+                                  <Chip.Label>Current</Chip.Label>
+                                </Chip>
+                              )}
+                            </span>
+                            <span className="block text-[11px] text-muted-foreground">
+                              Last opened {new Date(r.lastOpenedAt).toLocaleString()}
+                            </span>
+                          </button>
+                          <span className="flex items-center gap-0.5">
+                            <Button
+                              isIconOnly
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Copy address ${itemAddress}`}
+                              onPress={() => void copyText(itemAddress, "Email address copied")}
+                            >
+                              <Copy className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              isIconOnly
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Copy link for ${itemAddress}`}
+                              onPress={() => void copyText(linkFor(r.localPart, r.domain), "Private link copied")}
+                            >
+                              <Link2 className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              isIconOnly
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Remove ${itemAddress} from recent list`}
+                              onPress={() => {
+                                setRecents(removeRecentInbox(r.address));
+                                showToast("Removed from recent list");
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </Accordion.Body>
+            </Accordion.Panel>
+          </Accordion.Item>
+        </Accordion>
+
+        {/* Slim feature strip — one compact row under the tool, no hero
+            heading and no tall feature cards. */}
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-border bg-card/50 px-3 py-2.5">
+          {[
+            { icon: Timer, label: "Never expires" },
+            { icon: Zap, label: "Auto 5s refresh" },
+            { icon: ShieldCheck, label: "Receive only" },
+            { icon: Link2, label: "Private link" },
+          ].map((c) => (
+            <Chip key={c.label} variant="soft" size="sm">
+              <c.icon className="h-3.5 w-3.5 text-primary" />
+              <Chip.Label>{c.label}</Chip.Label>
+            </Chip>
           ))}
+          <span className="w-full text-center text-[11px] text-muted-foreground sm:ml-1 sm:w-auto sm:text-left">
+            Disposable @{state.domain} address for sign-ups & verification codes — no sign-up, no spam.
+          </span>
         </div>
+
+        {/* Cross-sell — slim list */}
+        <h2 className="mt-6 text-base font-bold">SIM & eSIM</h2>
+        <Card className="mt-2.5 overflow-hidden">
+          <ul className="divide-y divide-border">
+            {crossSell.map((p) => (
+              <li key={p.id} className="flex items-center gap-3 px-3.5 py-3 sm:px-4">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">{p.name}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {p.detail} · {p.category}
+                  </p>
+                </div>
+                <span className="shrink-0 text-sm font-extrabold text-primary">
+                  {formatBDT(p.price)}
+                </span>
+                <Link
+                  to="/#products"
+                  className="shrink-0 text-xs font-semibold text-primary hover:underline"
+                >
+                  View →
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
       </motion.div>
 
       {/* Change address — HeroUI Modal */}
@@ -917,13 +921,13 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
       <Drawer isOpen={settingsOpen} onOpenChange={setSettingsOpen}>
         <Drawer.Backdrop>
           <Drawer.Content placement="right">
-            <Drawer.Dialog className="flex h-full flex-col">
+            <Drawer.Dialog className="flex h-full max-w-[100vw] flex-col">
               <Drawer.CloseTrigger />
               <Drawer.Header>
                 <Drawer.Heading>Settings</Drawer.Heading>
                 <p className="mt-1 text-sm text-muted-foreground">Temporary Mail preferences.</p>
               </Drawer.Header>
-              <Drawer.Body className="flex-1 space-y-5 overflow-y-auto">
+              <Drawer.Body className="flex-1 space-y-4 overflow-y-auto">
                 {SETTINGS_ROWS.map((row) => (
                   <div key={row.key} className="flex items-center justify-between gap-4">
                     <div>
@@ -968,7 +972,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          className="fixed bottom-6 left-1/2 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-full bg-foreground px-5 py-2.5 text-sm font-medium text-background shadow-2xl"
+          className="fixed bottom-24 left-1/2 z-[60] flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center justify-center gap-2 rounded-full bg-foreground px-4 py-2.5 text-center text-sm font-medium text-background shadow-2xl sm:bottom-6 sm:px-5"
           role="status"
         >
           <Check className="h-4 w-4" /> {toast}

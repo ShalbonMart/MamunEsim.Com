@@ -18,7 +18,7 @@ export function Logo({ size = 36 }: { size?: number }) {
         className="shrink-0 rounded-[22%] shadow-lg shadow-primary/25"
         style={{ width: size, height: size }}
       />
-      <span className="text-lg font-extrabold tracking-tight">
+      <span className="text-base font-extrabold tracking-tight sm:text-lg">
         Mamun<span className="text-primary">Esim</span>
         <span className="text-muted-foreground">.Com</span>
       </span>
@@ -81,9 +81,9 @@ export function Header() {
           <span className="flex items-center gap-1.5">
             <Zap className="h-3.5 w-3.5" /> Fast Delivery
           </span>
-          <span aria-hidden>·</span>
-          <span>24/7 Support</span>
-          <span aria-hidden>·</span>
+          <span aria-hidden className="max-[420px]:hidden">·</span>
+          <span className="max-[420px]:hidden">24/7 Support</span>
+          <span aria-hidden className="max-[420px]:hidden">·</span>
           <a
             href={`https://wa.me/${CONTACT.whatsappNumber}`}
             target="_blank"
@@ -95,7 +95,7 @@ export function Header() {
         </div>
       </div>
       <div className="border-b border-border/60 bg-background/80 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-7xl items-center gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
           <Link to="/" aria-label="MamunEsim home">
             <Logo />
           </Link>
@@ -157,7 +157,7 @@ export function Header() {
       <Drawer isOpen={menuOpen} onOpenChange={setMenuOpen}>
         <Drawer.Backdrop>
           <Drawer.Content placement="left">
-            <Drawer.Dialog className="flex h-full flex-col">
+            <Drawer.Dialog className="flex h-full max-w-[100vw] flex-col">
               <Drawer.CloseTrigger />
               <Drawer.Header>
                 <Logo />
@@ -233,7 +233,7 @@ export function FloatingActions() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-2.5">
+    <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2 sm:bottom-5 sm:right-5 sm:gap-2.5">
       {showTop && (
         <Button
           isIconOnly
@@ -250,9 +250,9 @@ export function FloatingActions() {
         target="_blank"
         rel="noreferrer"
         aria-label="Chat on WhatsApp"
-        className="flex h-14 w-14 items-center justify-center rounded-full bg-[#22c55e] text-white shadow-2xl shadow-green-500/30 transition-transform hover:scale-105"
+        className="flex h-12 w-12 items-center justify-center rounded-full bg-[#22c55e] text-white shadow-2xl shadow-green-500/30 transition-transform hover:scale-105 sm:h-14 sm:w-14"
       >
-        <MessageCircle className="h-7 w-7" />
+        <MessageCircle className="h-6 w-6 sm:h-7 sm:w-7" />
       </a>
     </div>
   );
@@ -263,7 +263,7 @@ export function Footer() {
   const openExternal = (url: string) => window.open(url, "_blank", "noreferrer");
   return (
     <footer id="contact" className="border-t border-border/60 bg-card/40">
-      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-2 lg:grid-cols-4">
+      <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 sm:py-12 md:grid-cols-2 lg:grid-cols-4">
         <div>
           <Logo />
           <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
@@ -330,7 +330,7 @@ export function Footer() {
         </div>
       </div>
       <Separator />
-      <p className="py-5 text-center text-xs text-muted-foreground">
+      <p className="py-5 text-center text-xs text-muted-foreground max-sm:pb-20">
         © {new Date().getFullYear()} MamunEsim.Com · All rights reserved.
       </p>
     </footer>
@@ -343,7 +343,7 @@ export function CartDrawer() {
     <Drawer isOpen={isOpen} onOpenChange={setOpen}>
       <Drawer.Backdrop>
         <Drawer.Content placement="right">
-          <Drawer.Dialog className="flex h-full flex-col">
+          <Drawer.Dialog className="flex h-full max-w-[100vw] flex-col">
             <Drawer.CloseTrigger />
             <Drawer.Header>
               <Drawer.Heading>Your Cart</Drawer.Heading>
