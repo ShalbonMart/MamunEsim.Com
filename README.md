@@ -24,7 +24,7 @@ app/
   routes.ts                 # route config
   routes/home.tsx           # /  storefront (hero, best sellers, flash deals, catalog, cart)
   routes/tempmail.tsx       # /tempmail
-  routes/tempmail-inbox.tsx # /tempmail/i/:token  (private inbox link)
+  routes/tempmail-inbox.tsx # /tempmail/i/:token  (address-based private link — :token = address name)
   routes/api.tempmail.inbox.ts  # GET /api/tempmail/inbox (resource route, JSON)
   components/site.tsx       # Header, Footer, CartDrawer (HeroUI Drawer)
   components/tempmail.tsx   # Temporary Mail app UI
@@ -91,9 +91,12 @@ npm run deploy
 
 ## Temporary Mail (`/tempmail`) — Kivabe Kaj Kore
 
-- `/tempmail` khullei browser-e ekta random `@mamunesim.com` address auto-generate hoy (sign-up lage na, receive-only)।
-- **Copy** (toast + Copied state), **Change** (custom naam 4–30 char, lowercase letter/number, ba dice diye random), **Save link** (private link copy hoy), **QR code** modal (download o kora jay)।
-- **Private link:** `/tempmail/i/<token>` — token tai ekmatro credential; link ta save kore rakhle pore oi inbox-ei fire asha jay. Address ar settings browser-er localStorage-e thake।
+- `/tempmail` khullei browser-e ekta `@mamunesim.com` address auto-generate hoy (sign-up lage na, receive-only)।
+- **Address generate 2 vabe hoy:** (A) **Random code** — 10-hex code (jemon `a09274d7fc`), (B) **USA name** — sundor American naam theke banano username (jemon `jamessmith4821`, `emilyjohnson`)। Address card-e **New USA name** / **New random code** one-tap button ache, ar **Change** dialog-eo 2 ta shuffle button + nijer pochonder custom naam (4–30 char, lowercase letter/number) bosano jay।
+- **Copy** (toast + Copied state), **Change**, **Save link** (private link copy hoy), **QR code** modal (download o kora jay)।
+- **Private link:** `/tempmail/i/<naam>` — link-er bhetorei address-er naam thake (jemon `/tempmail/i/jamessmith4821` khullei `jamessmith4821@mamunesim.com` inbox khulbe)। Tai ei link **jekono browser/device-e** khulle eki inbox ashe — mail server-e address onujayi store hoy।
+- **Recent inboxes:** je address-i banano/change/open kora hok, seta page-er **Recent inboxes** list-e theke jay (browser-er localStorage, max 20 ta) — click kore jekono purono inbox-e fire jawa jay, prottektar Copy address / Copy link / Remove o ache। Naam mone thakle **Open existing inbox**-e naam likhleo oi inbox khule jabe।
+- ⚠️ **Purono link somporke honest note:** ager (pre-rebuild) tempmail system-er save kora link diye purono inbox fire pawa jabe na — oi system-er token→address mapping sudhu oi browser-ei chilo, server-e chilo na, ar oi storage ekhon ar nai। **Kintu** purono address-er **naam ta mone thakle** Recent section-er **Open existing inbox**-e naam likhlei eki address khulbe, ar notun kore oi address-e mail pathale seta ei notun inbox-ei ashbe।
 - Inbox proti **5 second-e auto-refresh** kore `GET /api/tempmail/inbox?address=...` theke, manual **Refresh** button o ache, Settings panel-e 6 ta toggle (auto-refresh, sound, avatars, notifications, mark-as-read, show-deleted)।
 
 ### Tempmail backend setup (real email receive korar jonno) ⚠️ MUST DO
@@ -106,11 +109,14 @@ store kore (`inbox:<address>` key, newest first, max 50 ta message/inbox), ar
 chara mail ashbe na, karon website-er code eka mail receive korte pare na:
 
 **Step A — KV namespace banan + id boshan**
+> ✅ **Eita already kora hoye geche (2026-12-04):** `MAIL_KV` namespace Cloudflare
+> dashboard-e banano hoyeche ar real id `wrangler.jsonc`-te bosano ache — **notun kore
+> banaben na, id change korben na** (korle purono mail alada storage-e chole jabe)।
+> Sudhu notun account-e setup korle niche steps lagbe:
 ```bash
 npx wrangler kv namespace create MAIL_KV
 ```
-Output-e ekta `id` paben. `wrangler.jsonc`-te `kv_namespaces` → `MAIL_KV`-er
-`id`-te thaka `PLACEHOLDER_REPLACE_WITH_YOUR_MAIL_KV_ID` muche **sei real id** boshan।
+Output-e ekta `id` paben — seta `wrangler.jsonc`-te `kv_namespaces` → `MAIL_KV`-er `id`-te boshan।
 
 **Step B — Redeploy korun**
 ```bash
@@ -124,7 +130,7 @@ npm run deploy
    `route1.mx.cloudflare.net`, `route2.mx.cloudflare.net`, `route3.mx.cloudflare.net` —
    **ei MX record chara kono mail-i domain-e ashbe na**।
 2. Email Routing → **Routing rules** → **Catch-all address** → **Edit** →
-   Action: **Send to a Worker** → Worker: **mamunesim-web** → **Save** + catch-all **on** korun।
+   Action: **Send to a Worker** → Worker: **mamunesim-com** → **Save** + catch-all **on** korun।
    (Catch-all na thakle sudhu age theke banano specific address-er mail ashbe,
    random tempmail address-er mail ashbe na।)
 
@@ -137,7 +143,7 @@ npm run deploy
 > "Send to a Worker" na hole — **mail kokhonoi ashbe na**, website jotoi thik thakuk।
 > Problem hole age Dashboard → Email Routing → **Activity log** check korun: mail
 > okhane ashle bujhben routing kaj kore, er por Worker-er Logs (Workers & Pages →
-> mamunesim-web → Logs) dekhun `[tempmail]` log ashe kina।
+> mamunesim-com → Logs) dekhun `[tempmail]` log ashe kina।
 
 ## Order System
 

@@ -3,17 +3,19 @@ import {
   Button, Card, Chip, Drawer, Input, Modal, Switch,
 } from "@heroui/react";
 import {
-  Check, Copy, Dices, Download, Inbox, Link2, Mail, QrCode, RefreshCw,
-  Settings as SettingsIcon, ShieldCheck, Timer, Zap,
+  Check, Copy, Dices, Download, History, Inbox, Link2, Mail, QrCode,
+  RefreshCw, Settings as SettingsIcon, ShieldCheck, Sparkles, Timer,
+  Trash2, Zap,
 } from "lucide-react";
 import QRCode from "qrcode";
 import * as React from "react";
 import { Link } from "react-router";
 import { formatBDT, PRODUCTS } from "~/lib/products";
 import {
-  DEFAULT_SETTINGS, addressFor, generateCustomSuggestion, generateLocalPart,
-  generateToken, isValidCustomName, privateLinkFor, type TempMailSettings,
-  type TempMessage,
+  DEFAULT_SETTINGS, addressFor, generateLocalPart, generateUSAName,
+  isValidCustomName, isValidRouteName, privateLinkFor,
+  recordRecentInbox, removeRecentInbox, type RecentInbox,
+  type TempMailSettings, type TempMessage,
 } from "~/lib/tempmail";
 import { cn } from "~/lib/utils";
 
@@ -55,33 +57,59 @@ function playMailBeep() {
 }
 
 interface StoredInbox {
-  token: string;
   localPart: string;
   settings: TempMailSettings;
 }
 
-function loadStored(routeToken?: string): StoredInbox {
+/**
+ * Resolve the initial inbox.
+ *
+ * Address-based private links: the /tempmail/i/:token route param IS the
+ * address local part now, so a valid param sets the address directly —
+ * on any browser/device — and its mail loads from the API (mail is stored
+ * server-side keyed by address).
+ *
+ * MIGRATION NOTE: links saved from the previous version carried a random
+ * 32-hex token whose token→address mapping lived only in one browser's
+ * localStorage, so they can never be resolved anywhere else. A 32-hex
+ * param exceeds the 30-char name limit, fails isValidRouteName, and falls
+ * back to normal /tempmail behaviour — we deliberately do NOT invent a
+ * random address for it anymore (that was the "link opens a different
+ * inbox" bug).
+ */
+function loadStored(routeName?: string): StoredInbox {
+  let settings = DEFAULT_SETTINGS;
+  let storedLocal: string | undefined;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as StoredInbox;
-      if (routeToken && parsed.token !== routeToken) {
-        // Private link for a different inbox: keep the token from the URL,
-        // generate a fresh address for it (the real backend will resolve it later).
-        return { token: routeToken, localPart: generateLocalPart(), settings: parsed.settings ?? DEFAULT_SETTINGS };
+      const parsed = JSON.parse(raw) as Partial<StoredInbox>;
+      settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+      if (parsed.localPart && isValidCustomName(parsed.localPart)) {
+        storedLocal = parsed.localPart;
       }
-      return { ...parsed, settings: { ...DEFAULT_SETTINGS, ...parsed.settings } };
     }
   } catch { /* ignore */ }
+  if (routeName && isValidRouteName(routeName)) {
+    return { localPart: routeName.toLowerCase(), settings };
+  }
   return {
-    token: routeToken ?? generateToken(),
-    localPart: generateLocalPart(),
-    settings: DEFAULT_SETTINGS,
+    localPart: storedLocal ?? generateLocalPart(),
+    settings,
   };
 }
 
-export function TempMailApp({ routeToken }: { routeToken?: string }) {
-  const [state, setState] = React.useState<StoredInbox | null>(null);
+export function TempMailApp({ routeName }: { routeName?: string }) {
+  // A valid address-name in the URL resolves immediately (also in SSR, so
+  // /tempmail/i/<name> renders that inbox directly). Plain /tempmail
+  // still starts empty and resolves from localStorage on the client.
+  const routeLocal =
+    routeName && isValidRouteName(routeName) ? routeName.toLowerCase() : undefined;
+  const [state, setState] = React.useState<StoredInbox | null>(() =>
+    routeLocal ? { localPart: routeLocal, settings: DEFAULT_SETTINGS } : null,
+  );
+  const [recents, setRecents] = React.useState<RecentInbox[]>([]);
+  const [openName, setOpenName] = React.useState("");
   const [messages, setMessages] = React.useState<TempMessage[]>([]);
   const [selected, setSelected] = React.useState<TempMessage | null>(null);
   const [updatedAt, setUpdatedAt] = React.useState<Date | null>(null);
@@ -108,10 +136,12 @@ export function TempMailApp({ routeToken }: { routeToken?: string }) {
     toastTimer.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
 
-  // Init from localStorage (client only — avoids SSR mismatch)
+  // Init from localStorage (client only — avoids SSR mismatch).
+  // A route name always wins over the stored address, so a saved link
+  // opens exactly the inbox it names.
   React.useEffect(() => {
-    setState(loadStored(routeToken));
-  }, [routeToken]);
+    setState(loadStored(routeLocal));
+  }, [routeLocal]);
 
   React.useEffect(() => {
     if (!state) return;
@@ -130,6 +160,13 @@ export function TempMailApp({ routeToken }: { routeToken?: string }) {
     firstFetchRef.current = true;
     setSelected(null);
   }, [address]);
+
+  // Record every address that becomes current (generated, changed to,
+  // switched to, or opened via a link) in the Recent inboxes list.
+  React.useEffect(() => {
+    if (!state?.localPart) return;
+    setRecents(recordRecentInbox(state.localPart));
+  }, [state?.localPart]);
 
   const refresh = React.useCallback(async () => {
     if (!state) return;
@@ -244,14 +281,38 @@ export function TempMailApp({ routeToken }: { routeToken?: string }) {
     }
   };
 
-  const saveLink = async () => {
-    const url = `${window.location.origin}${privateLinkFor(state.token)}`;
+  const copyText = async (text: string, okMsg: string) => {
     try {
-      await navigator.clipboard.writeText(url);
-      showToast("Inbox saved · private link copied");
+      await navigator.clipboard.writeText(text);
+      showToast(okMsg);
     } catch {
-      showToast(url);
+      showToast(text);
     }
+  };
+
+  const linkFor = (localPart: string) =>
+    `${window.location.origin}${privateLinkFor(localPart)}`;
+
+  const saveLink = async () => {
+    // Address-based link: /tempmail/i/<localPart> — opens this exact
+    // inbox on any browser/device, no local token mapping involved.
+    await copyText(linkFor(state.localPart), "Inbox saved · private link copied");
+  };
+
+  /** Switch the page to another inbox; its mail loads from the API. */
+  const switchToInbox = (localPart: string) => {
+    const name = localPart.trim().toLowerCase();
+    if (!isValidCustomName(name)) {
+      showToast("4–30 characters · lowercase letters and numbers only");
+      return;
+    }
+    setState((s) => (s ? { ...s, localPart: name } : s));
+    showToast(`Inbox opened · ${addressFor(name)}`);
+  };
+
+  /** One-tap new address in either generation mode. */
+  const newAddress = (mode: "usa" | "code") => {
+    switchToInbox(mode === "usa" ? generateUSAName() : generateLocalPart());
   };
 
   const applyCustomName = () => {
@@ -263,6 +324,16 @@ export function TempMailApp({ routeToken }: { routeToken?: string }) {
     setState((s) => (s ? { ...s, localPart: name } : s));
     setChangeOpen(false);
     showToast(`Address changed to ${addressFor(name)}`);
+  };
+
+  const openExistingInbox = () => {
+    const name = openName.trim().toLowerCase().replace(/@.*$/, "");
+    if (!isValidCustomName(name)) {
+      showToast("Enter the name part only · 4–30 lowercase letters/numbers");
+      return;
+    }
+    setOpenName("");
+    switchToInbox(name);
   };
 
   const crossSell = PRODUCTS.filter((p) =>
@@ -309,7 +380,7 @@ export function TempMailApp({ routeToken }: { routeToken?: string }) {
               <Button
                 variant="outline"
                 onPress={() => {
-                  setCustomName(generateCustomSuggestion());
+                  setCustomName(generateUSAName());
                   setChangeOpen(true);
                 }}
               >
@@ -320,6 +391,12 @@ export function TempMailApp({ routeToken }: { routeToken?: string }) {
               </Button>
               <Button variant="outline" onPress={() => setQrOpen(true)}>
                 <QrCode className="h-4 w-4" /> QR code
+              </Button>
+              <Button variant="outline" onPress={() => newAddress("usa")}>
+                <Sparkles className="h-4 w-4" /> New USA name
+              </Button>
+              <Button variant="outline" onPress={() => newAddress("code")}>
+                <Dices className="h-4 w-4" /> New random code
               </Button>
             </div>
             <p className="mt-4 text-sm text-muted-foreground">Private · Receive-only inbox</p>
@@ -438,6 +515,117 @@ export function TempMailApp({ routeToken }: { routeToken?: string }) {
           </div>
         </Card>
 
+        {/* Recent inboxes */}
+        <Card className="mt-6 overflow-hidden">
+          <Card.Content className="p-6">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="flex items-center gap-2 font-bold">
+                <History className="h-5 w-5 text-primary" /> Recent inboxes
+              </h3>
+              <Chip size="sm" variant="soft">
+                <Chip.Label>{recents.length}</Chip.Label>
+              </Chip>
+            </div>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              Addresses you created or opened in this browser — tap one to switch
+              back to its inbox. Mail is stored on the server, so the inbox is
+              exactly as you left it.
+            </p>
+
+            {/* Open an inbox you remember by name */}
+            <div className="mt-4 flex items-center gap-2">
+              <div className="relative flex-1">
+                <Input
+                  value={openName}
+                  onChange={(e) => setOpenName(e.target.value.toLowerCase())}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") openExistingInbox();
+                  }}
+                  placeholder="Open existing inbox — type a name you used before"
+                  className="pr-32"
+                  fullWidth
+                  aria-label="Open existing inbox by name"
+                />
+                <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+                  @mamunesim.com
+                </span>
+              </div>
+              <Button onPress={openExistingInbox}>Open</Button>
+            </div>
+
+            {recents.length === 0 ? (
+              <p className="mt-5 text-sm text-muted-foreground">
+                No recent inboxes yet — addresses you create will appear here.
+              </p>
+            ) : (
+              <ul className="mt-4 divide-y divide-border">
+                {recents.map((r) => {
+                  const itemAddress = addressFor(r.localPart);
+                  const isCurrent = r.localPart === state.localPart;
+                  return (
+                    <li
+                      key={r.localPart}
+                      className={cn(
+                        "flex flex-wrap items-center gap-x-3 gap-y-2 py-3",
+                        isCurrent && "rounded-lg bg-secondary/60 px-2",
+                      )}
+                    >
+                      <button
+                        className="min-w-0 flex-1 cursor-pointer text-left"
+                        onClick={() => switchToInbox(r.localPart)}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span className="truncate text-sm font-semibold">{itemAddress}</span>
+                          {isCurrent && (
+                            <Chip size="sm" variant="soft" color="success">
+                              <Chip.Label>Current</Chip.Label>
+                            </Chip>
+                          )}
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          Last opened {new Date(r.lastOpenedAt).toLocaleString()}
+                        </span>
+                      </button>
+                      <span className="flex items-center gap-1">
+                        <Button
+                          isIconOnly
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Copy address ${itemAddress}`}
+                          onPress={() => void copyText(itemAddress, "Email address copied")}
+                        >
+                          <Copy className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          isIconOnly
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Copy link for ${itemAddress}`}
+                          onPress={() => void copyText(linkFor(r.localPart), "Private link copied")}
+                        >
+                          <Link2 className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          isIconOnly
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Remove ${itemAddress} from recent list`}
+                          onPress={() => {
+                            setRecents(removeRecentInbox(r.localPart));
+                            showToast("Removed from recent list");
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card.Content>
+        </Card>
+
         {/* Marketing strip */}
         <div className="mt-12 text-center">
           <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
@@ -527,13 +715,22 @@ export function TempMailApp({ routeToken }: { routeToken?: string }) {
                       @mamunesim.com
                     </span>
                   </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-muted-foreground">Generate:</span>
                   <Button
-                    isIconOnly
+                    size="sm"
                     variant="outline"
-                    aria-label="Random name"
-                    onPress={() => setCustomName(generateCustomSuggestion())}
+                    onPress={() => setCustomName(generateUSAName())}
                   >
-                    <Dices className="h-5 w-5" />
+                    <Sparkles className="h-3.5 w-3.5" /> USA name
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onPress={() => setCustomName(generateLocalPart())}
+                  >
+                    <Dices className="h-3.5 w-3.5" /> Random code
                   </Button>
                 </div>
                 <p className={cn("mt-3 text-xs", customName && !isValidCustomName(customName) ? "text-red-500" : "text-muted-foreground")}>
