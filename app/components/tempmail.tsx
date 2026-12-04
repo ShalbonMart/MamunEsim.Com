@@ -644,14 +644,17 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
             and a soft magenta glow shadow. */}
         <Card className="overflow-hidden border border-primary/25 bg-[linear-gradient(135deg,var(--card)_30%,color-mix(in_srgb,var(--card)_76%,#e20074)_100%)] shadow-[0_18px_50px_-16px_rgb(226_0_116/0.35)]">
           {selected ? (
-            <div className="p-4 sm:p-5">
+            <div className="py-4 sm:py-5">
               {/* FULL READER VIEW — opening a message takes over the whole
                   card: the address header, action bar and inbox list are
                   hidden and only this reader is shown, full width, on
                   mobile and desktop alike (temporarymail.com style). Back
-                  returns to the address card + inbox list. */}
+                  returns to the address card + inbox list. The container
+                  has ZERO horizontal padding so the mail body sheet below
+                  spans the card edge-to-edge; the header rows carry their
+                  own inner horizontal padding instead. */}
               {/* Top row — back / subject / delete */}
-              <div className="flex items-start gap-3 border-b border-border pb-4">
+              <div className="flex items-start gap-3 border-b border-border px-4 pb-4 sm:px-5">
                 <button
                   type="button"
                   aria-label="Back to inbox"
@@ -675,7 +678,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
               </div>
 
               {/* Sender row */}
-              <div className="mt-4 flex items-center gap-3 border-b border-border pb-4">
+              <div className="mt-4 flex items-center gap-3 border-b border-border px-4 pb-4 sm:px-5">
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-green-600 text-sm font-bold text-white shadow-sm">
                   {senderInitials(selectedSender?.name ?? selected.from)}
                 </span>
@@ -694,12 +697,14 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                 </span>
               </div>
 
-              {/* Body — EDGE-TO-EDGE: the white sheet spans the reader
-                  card's full width (negative margins cancel the card's
-                  horizontal padding, zero padding of its own), so no
-                  white gaps remain on either side — the mail's own
-                  internal padding is part of its HTML. The body area has
-                  a FIXED height: long mails scroll inside the iframe,
+              {/* Body — FULLY EDGE-TO-EDGE with ZERO padding: the reader
+                  container above has no horizontal padding and this sheet
+                  is w-full with no margins, so the mail touches the
+                  card's left and right edges — the mail's own internal
+                  padding is part of its HTML. The sheet itself is a soft
+                  rounded sheet (rounded-xl + overflow-hidden clips the
+                  mail content to the rounding). The body area has a
+                  FIXED height: long mails scroll inside the iframe,
                   short mails leave the sheet filling the same height.
                   HTML mails render in a scriptless same-origin iframe
                   whose document carries a viewport meta + fluid CSS
@@ -707,11 +712,13 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                   zoom-fitted on load so nothing is cut horizontally.
                   Plain-text mails get a wrapped block on the same sheet. */}
               {selectedLoading ? (
-                <div className={`mt-4 -mx-4 bg-white px-4 py-4 text-sm text-neutral-500 sm:-mx-5 sm:px-5 ${READER_BODY_CLASS}`}>
-                  Loading message…
+                <div className={`mt-4 w-full overflow-hidden rounded-xl bg-white ${READER_BODY_CLASS}`}>
+                  <div className="px-4 py-4 text-sm text-neutral-500">
+                    Loading message…
+                  </div>
                 </div>
               ) : selected.html ? (
-                <div className={`mt-4 -mx-4 bg-white sm:-mx-5 ${READER_BODY_CLASS}`}>
+                <div className={`mt-4 w-full overflow-hidden rounded-xl bg-white ${READER_BODY_CLASS}`}>
                   <iframe
                     key={selected.id}
                     ref={frameRef}
@@ -723,8 +730,10 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                   />
                 </div>
               ) : (
-                <div className={`mt-4 -mx-4 overflow-y-auto whitespace-pre-wrap bg-white px-4 py-4 text-sm leading-relaxed text-neutral-900 sm:-mx-5 sm:px-5 ${READER_BODY_CLASS}`}>
-                  {selected.body || selected.snippet}
+                <div className={`mt-4 w-full overflow-hidden rounded-xl bg-white ${READER_BODY_CLASS}`}>
+                  <div className="h-full overflow-y-auto whitespace-pre-wrap px-4 py-4 text-sm leading-relaxed text-neutral-900">
+                    {selected.body || selected.snippet}
+                  </div>
                 </div>
               )}
             </div>
@@ -780,14 +789,17 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
 
           {/* Inbox — inside the same card, below the action bar. (When a
               message is open, the reader branch at the top of this card
-              replaces the whole card content instead.) */}
-          <div>
+              replaces the whole card content instead.) The section has a
+              MINIMUM height so the card keeps a normal tall height even
+              with zero or one message — and no max-height, so it still
+              grows downward naturally as more mail arrives. */}
+          <div className="flex min-h-[440px] flex-col sm:min-h-[480px]">
               {/* No inbox header row at all — no INBOX label, no counts or
                   status text. The inbox starts directly with the message
                   list or the empty state, so it stays clean. (The 5s
                   auto-refresh polling still runs silently.) */}
               {messages.length === 0 ? (
-                <div className="flex flex-col items-center px-5 py-10 text-center">
+                <div className="flex flex-1 flex-col items-center justify-center px-5 py-10 text-center">
                   {/* Reference-style waiting state: one large ring with a
                       rotating magenta-gradient arc on a faint track, the
                       logo centered inside it, and a single muted line
