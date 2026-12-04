@@ -112,6 +112,13 @@ function buildEmailSrcDoc(html: string): string {
   return `<!doctype html><html><head>${head}</head><body>${html}</body></html>`;
 }
 
+/**
+ * Fixed height of the reader body viewport: the reader card does NOT
+ * grow with the mail's length — long mails scroll inside this area,
+ * short mails leave the white sheet filling the same height.
+ */
+const READER_BODY_CLASS = "h-[clamp(300px,60dvh,640px)]";
+
 /** Short beep for the "sound on new mail" setting (WebAudio, no asset). */
 function playMailBeep() {
   try {
@@ -260,12 +267,12 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   // Save button feedback ("Link copied") and reader delete state.
   const [linkCopied, setLinkCopied] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
-  // Reader iframe auto-fit: the measured content height in px, or
-  // "fallback" when the content document can't be measured (the iframe
-  // then gets a fixed 70vh height and scrolls internally).
+  // Reader iframe width-fit: the frame itself has a FIXED height (the
+  // mail scrolls internally); on load we only zoom the inner body when
+  // a fixed-width mail is wider than the frame, so nothing is cut off
+  // horizontally.
   const frameRef = React.useRef<HTMLIFrameElement | null>(null);
   const frameTimersRef = React.useRef<number[]>([]);
-  const [frameHeight, setFrameHeight] = React.useState<number | "fallback">(300);
   // True once the open message has been seen in the polled list — if it
   // later disappears from the server list, the reader closes itself.
   const openSeenRef = React.useRef(false);
@@ -435,19 +442,19 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   }, [state, selected, deleting, refresh, showToast]);
 
   /**
-   * Size the reader iframe to its content: full height, so the mail
-   * shows completely with NO internal vertical scrollbar (the page
-   * grows instead). If the mail is still wider than the frame after
-   * the injected fluid CSS, zoom the inner body so fixed-width table
-   * layouts shrink to fit, then measure again. Any measurement failure
-   * (no document access) falls back to a fixed 70vh scrolling iframe.
+   * Width-fit the reader iframe: the frame height is FIXED (long mails
+   * scroll inside it), so the only fitting left is horizontal — if the
+   * mail is still wider than the frame after the injected fluid CSS,
+   * zoom the inner body so fixed-width table layouts shrink to fit.
+   * Measurement failures are ignored (the fluid CSS alone still keeps
+   * most mails usable).
    */
   const fitFrame = React.useCallback(() => {
     const frame = frameRef.current;
     if (!frame) return;
     try {
       const doc = frame.contentDocument;
-      if (!doc?.documentElement) throw new Error("no content document");
+      if (!doc?.documentElement) return;
       const width = frame.clientWidth;
       const scrollWidth = Math.max(
         doc.documentElement.scrollWidth,
@@ -456,28 +463,22 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
       if (width > 0 && scrollWidth > width && doc.body) {
         doc.body.style.zoom = String(width / scrollWidth);
       }
-      const height = Math.max(
-        doc.documentElement.scrollHeight,
-        doc.body?.scrollHeight ?? 0,
-      );
-      setFrameHeight(Math.max(300, height));
     } catch {
-      setFrameHeight("fallback");
+      // No document access — nothing to fit.
     }
   }, []);
 
   const handleFrameLoad = React.useCallback(() => {
     fitFrame();
-    // Images/fonts settle after load — re-measure a couple of times.
+    // Images/fonts settle after load — re-check the width fit.
     frameTimersRef.current.forEach((t) => window.clearTimeout(t));
     frameTimersRef.current = [400, 1200].map((ms) =>
       window.setTimeout(fitFrame, ms),
     );
   }, [fitFrame]);
 
-  // Reset the iframe fit whenever a different message is opened.
+  // Clear pending width-fit timers whenever a different message opens.
   React.useEffect(() => {
-    setFrameHeight(300);
     frameTimersRef.current.forEach((t) => window.clearTimeout(t));
     frameTimersRef.current = [];
     return () => {
@@ -693,21 +694,24 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                 </span>
               </div>
 
-              {/* Body — HTML mails render in a scriptless same-origin
-                  iframe whose document carries a viewport meta + fluid
-                  CSS (buildEmailSrcDoc), and whose height is measured to
-                  fit the content exactly: the full mail shows with no
-                  internal scrollbar and no horizontal cutting, and
-                  fixed-width table layouts are zoom-fitted when needed.
-                  The white sheet keeps the mail's own design intact in
-                  light and dark mode. Plain-text mails get a wrapped
-                  block on the same white sheet. */}
+              {/* Body — EDGE-TO-EDGE: the white sheet spans the reader
+                  card's full width (negative margins cancel the card's
+                  horizontal padding, zero padding of its own), so no
+                  white gaps remain on either side — the mail's own
+                  internal padding is part of its HTML. The body area has
+                  a FIXED height: long mails scroll inside the iframe,
+                  short mails leave the sheet filling the same height.
+                  HTML mails render in a scriptless same-origin iframe
+                  whose document carries a viewport meta + fluid CSS
+                  (buildEmailSrcDoc), and fixed-width table layouts are
+                  zoom-fitted on load so nothing is cut horizontally.
+                  Plain-text mails get a wrapped block on the same sheet. */}
               {selectedLoading ? (
-                <div className="mt-4 rounded-xl bg-white p-4 text-sm text-neutral-500">
+                <div className={`mt-4 -mx-4 bg-white px-4 py-4 text-sm text-neutral-500 sm:-mx-5 sm:px-5 ${READER_BODY_CLASS}`}>
                   Loading message…
                 </div>
               ) : selected.html ? (
-                <div className="mt-4 rounded-xl bg-white p-2">
+                <div className={`mt-4 -mx-4 bg-white sm:-mx-5 ${READER_BODY_CLASS}`}>
                   <iframe
                     key={selected.id}
                     ref={frameRef}
@@ -715,16 +719,11 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                     sandbox="allow-same-origin"
                     srcDoc={buildEmailSrcDoc(selected.html)}
                     onLoad={handleFrameLoad}
-                    style={
-                      frameHeight === "fallback"
-                        ? { height: "70vh" }
-                        : { height: `${frameHeight}px` }
-                    }
-                    className="block w-full rounded-lg border-0 bg-white"
+                    className="block h-full w-full border-0 bg-white"
                   />
                 </div>
               ) : (
-                <div className="mt-4 whitespace-pre-wrap rounded-xl bg-white p-4 text-sm leading-relaxed text-neutral-900">
+                <div className={`mt-4 -mx-4 overflow-y-auto whitespace-pre-wrap bg-white px-4 py-4 text-sm leading-relaxed text-neutral-900 sm:-mx-5 sm:px-5 ${READER_BODY_CLASS}`}>
                   {selected.body || selected.snippet}
                 </div>
               )}
@@ -741,31 +740,42 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
             </p>
           </div>
 
-          {/* Action bar — 3 equal segments on the brand magenta gradient */}
-          <div className="flex divide-x divide-white/20 bg-gradient-to-r from-fuchsia-600 to-pink-600">
-            <button
+          {/* Action bar — 3 equal segments, each with its OWN magenta-
+              family gradient (violet→fuchsia / fuchsia→pink / pink→rose)
+              so Change, Copy and Save read as three separate buttons,
+              divided by thin white lines. Each is a Motion button with a
+              whileTap press (scale + brightness flash) so a tap visibly
+              registers. */}
+          <div className="flex divide-x divide-white/25">
+            <motion.button
               type="button"
-              className="flex flex-1 cursor-pointer items-center justify-center gap-2 py-3 text-sm font-bold text-white transition-colors hover:bg-white/10 sm:text-base"
+              whileTap={{ scale: 0.96, filter: "brightness(1.25)" }}
+              transition={{ type: "spring", stiffness: 500, damping: 22 }}
+              className="flex flex-1 cursor-pointer items-center justify-center gap-2 bg-gradient-to-r from-violet-600 to-fuchsia-600 py-3 text-sm font-bold text-white sm:text-base"
               onClick={openChangeModal}
             >
               <Pencil className="h-4 w-4 sm:h-5 sm:w-5" /> Change
-            </button>
-            <button
+            </motion.button>
+            <motion.button
               type="button"
-              className="flex flex-1 cursor-pointer items-center justify-center gap-2 py-3 text-sm font-bold text-white transition-colors hover:bg-white/10 sm:text-base"
+              whileTap={{ scale: 0.96, filter: "brightness(1.25)" }}
+              transition={{ type: "spring", stiffness: 500, damping: 22 }}
+              className="flex flex-1 cursor-pointer items-center justify-center gap-2 bg-gradient-to-r from-fuchsia-600 to-pink-600 py-3 text-sm font-bold text-white sm:text-base"
               onClick={() => void copyAddress()}
             >
               {copied ? <Check className="h-4 w-4 sm:h-5 sm:w-5" /> : <Copy className="h-4 w-4 sm:h-5 sm:w-5" />}
               {copied ? "Copied" : "Copy"}
-            </button>
-            <button
+            </motion.button>
+            <motion.button
               type="button"
-              className="flex flex-1 cursor-pointer items-center justify-center gap-2 py-3 text-sm font-bold text-white transition-colors hover:bg-white/10 sm:text-base"
+              whileTap={{ scale: 0.96, filter: "brightness(1.25)" }}
+              transition={{ type: "spring", stiffness: 500, damping: 22 }}
+              className="flex flex-1 cursor-pointer items-center justify-center gap-2 bg-gradient-to-r from-pink-600 to-rose-600 py-3 text-sm font-bold text-white sm:text-base"
               onClick={() => void copyPrivateLink()}
             >
               {linkCopied ? <Check className="h-4 w-4 sm:h-5 sm:w-5" /> : <Save className="h-4 w-4 sm:h-5 sm:w-5" />}
               {linkCopied ? "Link copied" : "Save"}
-            </button>
+            </motion.button>
           </div>
 
           {/* Inbox — inside the same card, below the action bar. (When a
@@ -1056,10 +1066,12 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
         </Card>
       </motion.div>
 
-      {/* Change address — HeroUI Modal, reference layout */}
+      {/* Change address — HeroUI Modal, reference layout. placement=
+          "center" keeps it vertically centered with equal space above
+          and below, on mobile too. */}
       <Modal isOpen={changeOpen} onOpenChange={setChangeOpen}>
         <Modal.Backdrop>
-          <Modal.Container>
+          <Modal.Container placement="center">
             <Modal.Dialog className="sm:max-w-[480px]">
               <Modal.CloseTrigger />
               <Modal.Header>
@@ -1155,10 +1167,11 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
         </Modal.Backdrop>
       </Modal>
 
-      {/* Your Previous Addresses — HeroUI Modal, reference layout */}
+      {/* Your Previous Addresses — HeroUI Modal, reference layout,
+          also vertically centered like the Change dialog. */}
       <Modal isOpen={prevOpen} onOpenChange={setPrevOpen}>
         <Modal.Backdrop>
-          <Modal.Container>
+          <Modal.Container placement="center">
             <Modal.Dialog className="sm:max-w-[520px]">
               <Modal.CloseTrigger />
               <Modal.Header>
