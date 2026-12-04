@@ -3,9 +3,9 @@ import {
   Accordion, Button, Card, Chip, Drawer, Input, ListBox, Modal, Select, Switch,
 } from "@heroui/react";
 import {
-  ArrowLeft, Check, Copy, Dices, Download, History, Inbox, Link2, Mail,
-  QrCode, RefreshCw, Settings as SettingsIcon, ShieldCheck, Sparkles,
-  Timer, Trash2, Zap,
+  ArrowLeft, Ban, Check, Copy, Dices, Download, EyeOff, History, Inbox,
+  Link2, Mail, QrCode, RefreshCw, Settings as SettingsIcon,
+  ShieldCheck, Sparkles, Timer, Trash2,
 } from "lucide-react";
 import QRCode from "qrcode";
 import * as React from "react";
@@ -178,6 +178,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [customName, setCustomName] = React.useState("");
   const [qrDataUrl, setQrDataUrl] = React.useState<string | null>(null);
+  const [saveLinkUrl, setSaveLinkUrl] = React.useState("");
   const [selectedLoading, setSelectedLoading] = React.useState(false);
   const toastTimer = React.useRef<number | undefined>(undefined);
   // Read state survives the 5s polling: ids the user has opened, per address.
@@ -382,6 +383,12 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
     showToast(`Domain · @${d}`);
   };
 
+  /** Open the Save dialog: private link (address-based) + QR code. */
+  const openSave = () => {
+    setSaveLinkUrl(linkFor(state.localPart, state.domain));
+    setQrOpen(true);
+  };
+
   /** One-tap new address in either generation mode (current domain). */
   const newAddress = (mode: "usa" | "code") => {
     switchToInbox(mode === "usa" ? generateUSAName() : generateLocalPart());
@@ -436,61 +443,56 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   return (
     <div className="mx-auto w-full max-w-5xl px-3 py-4 sm:px-6 sm:py-6">
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
-        {/* Compact title row — no hero heading; the tool starts at once. */}
-        <div className="mb-3 flex items-center gap-2.5">
-          <img
-            src="/logo.png"
-            alt="MamunEsim logo"
-            width={32}
-            height={32}
-            className="h-8 w-8 shrink-0 rounded-[22%]"
-          />
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-base font-bold leading-tight tracking-tight">
-              Temporary Mail
-            </h1>
-            <p className="truncate text-xs text-muted-foreground">
-              Free private inbox · receive-only · never expires
-            </p>
-          </div>
-          <Chip size="sm" variant="soft" color="success" className="shrink-0">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-            <Chip.Label>Live</Chip.Label>
-          </Chip>
+        {/* Slim centered page header — no marketing hero. */}
+        <div className="relative mb-4 text-center">
           <Button
             isIconOnly
             size="sm"
             variant="ghost"
-            className="shrink-0"
+            className="absolute right-0 top-0"
             aria-label="Settings"
             onPress={() => setSettingsOpen(true)}
           >
             <SettingsIcon className="h-5 w-5" />
           </Button>
+          <img
+            src="/logo.png"
+            alt="MamunEsim logo"
+            width={40}
+            height={40}
+            className="mx-auto h-10 w-10 rounded-[22%]"
+          />
+          <h1 className="mt-2 text-xl font-bold tracking-tight sm:text-2xl">
+            Temporary Mail
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            A simple temporary mail service — free, no signup.
+          </p>
+          <div className="mt-2 flex justify-center">
+            <Chip size="sm" variant="soft" color="success">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+              <Chip.Label>Live · receive-only</Chip.Label>
+            </Chip>
+          </div>
         </div>
 
-        {/* Address card — compact: address, domain, and all actions in one
-            tight shadcn-style card (subtle border, muted surface). */}
+        {/* ADDRESS BOX — the hero of the page: domain selector, the full
+            address in large mono type, and the main action row. */}
         <Card className="overflow-hidden">
-          <Card.Content className="p-3.5 sm:p-4">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
-                Your email address
-              </p>
-              <span className="text-[11px] text-muted-foreground">
-                Private · Receive-only
-              </span>
-            </div>
-            <p className="mt-1 break-all text-lg font-extrabold leading-snug tracking-tight sm:text-2xl">
-              {address}
-            </p>
-            <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+          <Card.Content className="p-4 sm:p-6">
+            <div className="flex flex-col items-center gap-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Domain
               </span>
               <DomainControl domain={state.domain} onChange={changeDomain} />
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <p className="mt-3 break-all text-center font-mono text-xl font-bold leading-snug tracking-tight sm:text-3xl">
+              {address}
+            </p>
+            <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
+              Private · Receive-only · anyone who knows this address can open its inbox — keep your private link safe
+            </p>
+            <div className="mx-auto mt-4 grid max-w-2xl grid-cols-3 gap-2 sm:grid-cols-5">
               <Button onPress={copyAddress} className={cn("w-full", copied && "bg-emerald-500 hover:bg-emerald-500")}>
                 {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 {copied ? "Copied" : "Copy"}
@@ -505,15 +507,25 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
               >
                 Change
               </Button>
-              <Button variant="outline" className="w-full" onPress={saveLink}>
-                <Link2 className="h-4 w-4" /> Save link
+              <Button variant="outline" className="w-full" onPress={openSave}>
+                <QrCode className="h-4 w-4" /> Save
               </Button>
-              <Button variant="outline" className="w-full" onPress={() => setQrOpen(true)}>
-                <QrCode className="h-4 w-4" /> QR code
+              <Button
+                variant="outline"
+                className="w-full"
+                onPress={() => {
+                  void refresh();
+                  showToast("Inbox refreshed");
+                }}
+              >
+                <RefreshCw className="h-4 w-4" /> Refresh
+              </Button>
+              <Button variant="outline" className="col-span-3 w-full sm:col-span-1" onPress={() => newAddress("code")}>
+                <Dices className="h-4 w-4" /> New Address
               </Button>
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-1 gap-y-0.5">
-              <span className="text-[11px] text-muted-foreground">New address:</span>
+            <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5">
+              <span className="text-[11px] text-muted-foreground">Generate style:</span>
               <Button size="sm" variant="ghost" onPress={() => newAddress("usa")}>
                 <Sparkles className="h-3.5 w-3.5" /> USA name
               </Button>
@@ -770,24 +782,148 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
           </Accordion.Item>
         </Accordion>
 
-        {/* Slim feature strip — one compact row under the tool, no hero
-            heading and no tall feature cards. */}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-border bg-card/50 px-3 py-2.5">
+        {/* Feature strip — 4 items, 2×2 on mobile. */}
+        <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {[
-            { icon: Timer, label: "Never expires" },
-            { icon: Zap, label: "Auto 5s refresh" },
-            { icon: ShieldCheck, label: "Receive only" },
-            { icon: Link2, label: "Private link" },
-          ].map((c) => (
-            <Chip key={c.label} variant="soft" size="sm">
-              <c.icon className="h-3.5 w-3.5 text-primary" />
-              <Chip.Label>{c.label}</Chip.Label>
-            </Chip>
+            { icon: Ban, title: "Spam-Free", text: "Sign-ups and codes land here — never in your real inbox." },
+            { icon: Timer, title: "Self-Destructing", text: "Disposable by design — use it, then simply walk away." },
+            { icon: ShieldCheck, title: "Safe", text: "Receive-only inbox. Nothing can be sent from your address." },
+            { icon: EyeOff, title: "Private", text: "No account, no personal details — just an address." },
+          ].map((f) => (
+            <Card key={f.title}>
+              <Card.Content className="flex flex-col items-center gap-1.5 p-3.5 text-center sm:p-4">
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/15 text-primary">
+                  <f.icon className="h-4.5 w-4.5" />
+                </span>
+                <p className="text-sm font-bold">{f.title}</p>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">{f.text}</p>
+              </Card.Content>
+            </Card>
           ))}
-          <span className="w-full text-center text-[11px] text-muted-foreground sm:ml-1 sm:w-auto sm:text-left">
-            Disposable @{state.domain} address for sign-ups & verification codes — no sign-up, no spam.
-          </span>
         </div>
+
+        {/* How to use */}
+        <h2 className="mt-8 text-center text-lg font-bold tracking-tight sm:text-xl">
+          How do I use a temporary mail address?
+        </h2>
+        <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            {
+              n: 1,
+              title: "Prepare your address",
+              text: "Copy your disposable email address or change it to suit your needs.",
+            },
+            {
+              n: 2,
+              title: "Send your email",
+              text: "Use your selected service to send the email to your disposable address.",
+            },
+            {
+              n: 3,
+              title: "Wait for the notification",
+              text: "Allow a few seconds for the email to arrive; the inbox refreshes automatically.",
+            },
+            {
+              n: 4,
+              title: "Access your email",
+              text: "View the received email, including any links provided.",
+            },
+          ].map((s) => (
+            <Card key={s.n}>
+              <Card.Content className="p-4">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-sm font-extrabold text-primary-foreground">
+                  {s.n}
+                </span>
+                <p className="mt-2.5 text-sm font-bold">{s.title}</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{s.text}</p>
+              </Card.Content>
+            </Card>
+          ))}
+        </div>
+
+        {/* Ready section */}
+        <Card className="mt-6">
+          <Card.Content className="p-4 sm:p-6">
+            <h2 className="text-base font-bold sm:text-lg">Your inbox is ready before you are</h2>
+            <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+              Your temporary address is created the moment this page loads — there is
+              nothing to set up and nothing to install. Send mail to it from any
+              service and watch it appear in the inbox above.
+            </p>
+            <ul className="mt-3 space-y-1.5">
+              {[
+                "No account or sign-up required",
+                "Works on any device, straight from the browser",
+                "Messages arrive in seconds, not minutes",
+              ].map((b) => (
+                <li key={b} className="flex items-center gap-2 text-sm">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500">
+                    <Check className="h-3 w-3" />
+                  </span>
+                  {b}
+                </li>
+              ))}
+            </ul>
+          </Card.Content>
+        </Card>
+
+        {/* FAQ — answers describe THIS system truthfully. */}
+        <h2 className="mt-8 text-center text-lg font-bold tracking-tight sm:text-xl">
+          Frequently asked questions
+        </h2>
+        <Accordion className="mt-4" variant="surface">
+          {[
+            {
+              id: "faq-visible",
+              q: "Can other people see my emails?",
+              a: "Only someone who knows your exact address — or has your private link — can open the inbox, because the address itself is the key. Treat your address and private link like a password and don't share them publicly.",
+            },
+            {
+              id: "faq-save",
+              q: "How do I save my address?",
+              a: "Tap the Save button above your address. You'll get a private link and a QR code — open either on any device and the same inbox loads, with all its mail.",
+            },
+            {
+              id: "faq-how-many",
+              q: "How many emails are kept?",
+              a: "The latest 50 messages per inbox are kept. There is no fixed expiry timer — when a 51st message arrives, the oldest one is dropped.",
+            },
+            {
+              id: "faq-where",
+              q: "Where do I see if I've received an email?",
+              a: "In the inbox box right below your address on this page. It refreshes automatically every few seconds, and you can also tap Refresh any time.",
+            },
+            {
+              id: "faq-change",
+              q: "How do I change the email address?",
+              a: "Tap the Change button, type the name you want (4–30 lowercase letters and numbers) or generate a USA-style name or random code, and create the address. You can also switch the domain from the selector in the address box.",
+            },
+            {
+              id: "faq-what",
+              q: "What is a temporary email address?",
+              a: "A disposable, receive-only email address you can use instead of your real one. It needs no sign-up, and mail sent to it shows up here within seconds.",
+            },
+            {
+              id: "faq-used-for",
+              q: "What are temporary email addresses used for?",
+              a: "One-time sign-ups, verification and OTP codes, downloads that ask for an email, and keeping marketing spam away from your personal inbox.",
+            },
+          ].map((item) => (
+            <Accordion.Item key={item.id} id={item.id}>
+              <Accordion.Heading>
+                <Accordion.Trigger>
+                  <span className="text-sm font-semibold">{item.q}</span>
+                  <Accordion.Indicator />
+                </Accordion.Trigger>
+              </Accordion.Heading>
+              <Accordion.Panel>
+                <Accordion.Body>
+                  <p className="text-sm leading-relaxed text-muted-foreground">{item.a}</p>
+                </Accordion.Body>
+              </Accordion.Panel>
+            </Accordion.Item>
+          ))}
+        </Accordion>
 
         {/* Cross-sell — slim list */}
         <h2 className="mt-6 text-base font-bold">SIM & eSIM</h2>
@@ -878,17 +1014,28 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
         </Modal.Backdrop>
       </Modal>
 
-      {/* QR code — HeroUI Modal */}
+      {/* Save — HeroUI Modal: private link + QR code for this inbox */}
       <Modal isOpen={qrOpen} onOpenChange={setQrOpen}>
         <Modal.Backdrop>
           <Modal.Container>
-            <Modal.Dialog className="text-center sm:max-w-[380px]">
+            <Modal.Dialog className="text-center sm:max-w-[420px]">
               <Modal.CloseTrigger />
               <Modal.Header>
-                <Modal.Heading>QR code</Modal.Heading>
+                <Modal.Heading>Save this inbox</Modal.Heading>
               </Modal.Header>
               <Modal.Body>
-                <p className="text-sm text-muted-foreground">Scan to open this inbox on another device.</p>
+                <p className="text-sm text-muted-foreground">
+                  Keep the private link or scan the QR code to reopen this exact
+                  inbox on any device.
+                </p>
+                <p className="mt-4 break-all font-mono text-sm font-semibold">{address}</p>
+                <div className="mt-3 flex items-center gap-2 rounded-xl border border-border bg-secondary/50 px-3 py-2 text-left">
+                  <Link2 className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="min-w-0 flex-1 truncate text-xs">{saveLinkUrl}</span>
+                  <Button size="sm" variant="outline" onPress={saveLink}>
+                    Copy link
+                  </Button>
+                </div>
                 <div className="mx-auto mt-4 w-fit rounded-3xl bg-white p-4">
                   {qrDataUrl ? (
                     <img src={qrDataUrl} alt={`QR code for ${address}`} width={260} height={260} />
@@ -896,7 +1043,6 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                     <p className="flex h-56 w-56 items-center justify-center text-sm text-neutral-500">{address}</p>
                   )}
                 </div>
-                <p className="mt-4 break-all text-sm font-medium">{address}</p>
               </Modal.Body>
               <Modal.Footer className="justify-center">
                 <Button variant="outline" onPress={copyAddress}>Copy address</Button>
