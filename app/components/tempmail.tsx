@@ -4,7 +4,7 @@ import {
 } from "@heroui/react";
 import {
   Ban, Check, ChevronLeft, Copy, EyeOff, History,
-  Mail, Pencil, Save,
+  Pencil, Save,
   ShieldCheck, Shuffle, Timer, Trash2, X,
 } from "lucide-react";
 import * as React from "react";
@@ -79,6 +79,37 @@ function formatRelativeTime(value: string | number): string {
   if (months < 12) return months === 1 ? "1 month ago" : `${months} months ago`;
   const years = Math.floor(days / 365);
   return years === 1 ? "1 year ago" : `${years} years ago`;
+}
+
+/**
+ * CSS injected into the reader iframe: forces fixed-width email layouts
+ * (600–700px table designs like Chime/T-Mobile mails) to flow within the
+ * frame width instead of being cut off, and wraps long unbroken text.
+ */
+const EMAIL_FLUID_CSS = [
+  "html,body{margin:0;padding:0}",
+  "*{max-width:100%!important;box-sizing:border-box}",
+  "img{height:auto!important}",
+  "table{table-layout:auto!important}",
+  "body{word-wrap:break-word;overflow-wrap:break-word}",
+  "pre{white-space:pre-wrap;word-wrap:break-word}",
+].join("");
+
+/**
+ * Prepare a stored HTML mail for the reader iframe: the document gets a
+ * viewport meta + the fluid CSS above in its head. Mails that are already
+ * full documents get the head content injected into their own <head>
+ * (or a fresh <head> after <html>) instead of a nested wrapper.
+ */
+function buildEmailSrcDoc(html: string): string {
+  const head = `<meta name="viewport" content="width=device-width, initial-scale=1"><style>${EMAIL_FLUID_CSS}</style>`;
+  if (/<head[^>]*>/i.test(html)) {
+    return html.replace(/<head[^>]*>/i, (m) => `${m}${head}`);
+  }
+  if (/<html[^>]*>/i.test(html)) {
+    return html.replace(/<html[^>]*>/i, (m) => `${m}<head>${head}</head>`);
+  }
+  return `<!doctype html><html><head>${head}</head><body>${html}</body></html>`;
 }
 
 /** Short beep for the "sound on new mail" setting (WebAudio, no asset). */
@@ -229,6 +260,15 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   // Save button feedback ("Link copied") and reader delete state.
   const [linkCopied, setLinkCopied] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
+  // Reader iframe auto-fit: the measured content height in px, or
+  // "fallback" when the content document can't be measured (the iframe
+  // then gets a fixed 70vh height and scrolls internally).
+  const frameRef = React.useRef<HTMLIFrameElement | null>(null);
+  const frameTimersRef = React.useRef<number[]>([]);
+  const [frameHeight, setFrameHeight] = React.useState<number | "fallback">(300);
+  // True once the open message has been seen in the polled list — if it
+  // later disappears from the server list, the reader closes itself.
+  const openSeenRef = React.useRef(false);
   const location = useLocation();
   const toastTimer = React.useRef<number | undefined>(undefined);
   // Read state survives the 5s polling: ids the user has opened, per address.
@@ -344,6 +384,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
         saveReadIds(addressFor(state.localPart, state.domain), readIdsRef.current);
         setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, read: true } : x)));
       }
+      openSeenRef.current = false;
       setSelected(m);
       setSelectedLoading(true);
       try {
@@ -392,6 +433,71 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
     }
     setDeleting(false);
   }, [state, selected, deleting, refresh, showToast]);
+
+  /**
+   * Size the reader iframe to its content: full height, so the mail
+   * shows completely with NO internal vertical scrollbar (the page
+   * grows instead). If the mail is still wider than the frame after
+   * the injected fluid CSS, zoom the inner body so fixed-width table
+   * layouts shrink to fit, then measure again. Any measurement failure
+   * (no document access) falls back to a fixed 70vh scrolling iframe.
+   */
+  const fitFrame = React.useCallback(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    try {
+      const doc = frame.contentDocument;
+      if (!doc?.documentElement) throw new Error("no content document");
+      const width = frame.clientWidth;
+      const scrollWidth = Math.max(
+        doc.documentElement.scrollWidth,
+        doc.body?.scrollWidth ?? 0,
+      );
+      if (width > 0 && scrollWidth > width && doc.body) {
+        doc.body.style.zoom = String(width / scrollWidth);
+      }
+      const height = Math.max(
+        doc.documentElement.scrollHeight,
+        doc.body?.scrollHeight ?? 0,
+      );
+      setFrameHeight(Math.max(300, height));
+    } catch {
+      setFrameHeight("fallback");
+    }
+  }, []);
+
+  const handleFrameLoad = React.useCallback(() => {
+    fitFrame();
+    // Images/fonts settle after load — re-measure a couple of times.
+    frameTimersRef.current.forEach((t) => window.clearTimeout(t));
+    frameTimersRef.current = [400, 1200].map((ms) =>
+      window.setTimeout(fitFrame, ms),
+    );
+  }, [fitFrame]);
+
+  // Reset the iframe fit whenever a different message is opened.
+  React.useEffect(() => {
+    setFrameHeight(300);
+    frameTimersRef.current.forEach((t) => window.clearTimeout(t));
+    frameTimersRef.current = [];
+    return () => {
+      frameTimersRef.current.forEach((t) => window.clearTimeout(t));
+      frameTimersRef.current = [];
+    };
+  }, [selected?.id]);
+
+  // Polling must not kick the user out of the reader — EXCEPT when the
+  // open message has vanished from the server list (deleted elsewhere,
+  // or pushed out of the stored list): then return to the inbox list.
+  React.useEffect(() => {
+    if (!selected) return;
+    if (messages.some((m) => m.id === selected.id)) {
+      openSeenRef.current = true;
+    } else if (openSeenRef.current) {
+      openSeenRef.current = false;
+      setSelected(null);
+    }
+  }, [messages, selected]);
 
   React.useEffect(() => {
     if (!state) return;
@@ -536,6 +642,95 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
             dark mode a subtly magenta-tinted dark, with a tinted border
             and a soft magenta glow shadow. */}
         <Card className="overflow-hidden border border-primary/25 bg-[linear-gradient(135deg,var(--card)_30%,color-mix(in_srgb,var(--card)_76%,#e20074)_100%)] shadow-[0_18px_50px_-16px_rgb(226_0_116/0.35)]">
+          {selected ? (
+            <div className="p-4 sm:p-5">
+              {/* FULL READER VIEW — opening a message takes over the whole
+                  card: the address header, action bar and inbox list are
+                  hidden and only this reader is shown, full width, on
+                  mobile and desktop alike (temporarymail.com style). Back
+                  returns to the address card + inbox list. */}
+              {/* Top row — back / subject / delete */}
+              <div className="flex items-start gap-3 border-b border-border pb-4">
+                <button
+                  type="button"
+                  aria-label="Back to inbox"
+                  onClick={() => setSelected(null)}
+                  className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background transition-colors hover:bg-secondary"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <h3 className="min-w-0 flex-1 pt-1.5 text-center text-base font-bold leading-snug sm:text-lg">
+                  {selected.subject}
+                </h3>
+                <button
+                  type="button"
+                  aria-label="Delete this message"
+                  disabled={deleting}
+                  onClick={() => void deleteMessage()}
+                  className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background transition-colors hover:bg-red-500/10 hover:text-red-500 disabled:cursor-wait disabled:opacity-50"
+                >
+                  <Trash2 className="h-5 w-5" />
+                </button>
+              </div>
+
+              {/* Sender row */}
+              <div className="mt-4 flex items-center gap-3 border-b border-border pb-4">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-green-600 text-sm font-bold text-white shadow-sm">
+                  {senderInitials(selectedSender?.name ?? selected.from)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold">
+                    {selectedSender?.name ?? selected.from}
+                  </span>
+                  {selectedSender && selectedSender.email !== selectedSender.name && (
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {selectedSender.email}
+                    </span>
+                  )}
+                </span>
+                <span className="shrink-0 text-[11px] text-muted-foreground">
+                  {formatRelativeTime(selected.receivedAt)}
+                </span>
+              </div>
+
+              {/* Body — HTML mails render in a scriptless same-origin
+                  iframe whose document carries a viewport meta + fluid
+                  CSS (buildEmailSrcDoc), and whose height is measured to
+                  fit the content exactly: the full mail shows with no
+                  internal scrollbar and no horizontal cutting, and
+                  fixed-width table layouts are zoom-fitted when needed.
+                  The white sheet keeps the mail's own design intact in
+                  light and dark mode. Plain-text mails get a wrapped
+                  block on the same white sheet. */}
+              {selectedLoading ? (
+                <div className="mt-4 rounded-xl bg-white p-4 text-sm text-neutral-500">
+                  Loading message…
+                </div>
+              ) : selected.html ? (
+                <div className="mt-4 rounded-xl bg-white p-2">
+                  <iframe
+                    key={selected.id}
+                    ref={frameRef}
+                    title={selected.subject}
+                    sandbox="allow-same-origin"
+                    srcDoc={buildEmailSrcDoc(selected.html)}
+                    onLoad={handleFrameLoad}
+                    style={
+                      frameHeight === "fallback"
+                        ? { height: "70vh" }
+                        : { height: `${frameHeight}px` }
+                    }
+                    className="block w-full rounded-lg border-0 bg-white"
+                  />
+                </div>
+              ) : (
+                <div className="mt-4 whitespace-pre-wrap rounded-xl bg-white p-4 text-sm leading-relaxed text-neutral-900">
+                  {selected.body || selected.snippet}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
           {/* Address header — label + address, centered, no logo. */}
           <div className="px-4 pb-5 pt-6 sm:px-6">
             <p className="text-center text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
@@ -573,16 +768,10 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
             </button>
           </div>
 
-          {/* Inbox — inside the same card, below the action bar */}
-          <div className="grid md:grid-cols-[2fr_3fr]">
-            {/* Message list — on mobile it hides while a message is open
-                (the reader takes over, with a Back button). */}
-            <div
-              className={cn(
-                "border-b border-border md:border-b-0 md:border-r",
-                selected && "hidden md:block",
-              )}
-            >
+          {/* Inbox — inside the same card, below the action bar. (When a
+              message is open, the reader branch at the top of this card
+              replaces the whole card content instead.) */}
+          <div>
               {/* No inbox header row at all — no INBOX label, no counts or
                   status text. The inbox starts directly with the message
                   list or the empty state, so it stays clean. (The 5s
@@ -648,10 +837,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                     return (
                       <li key={m.id}>
                         <button
-                          className={cn(
-                            "w-full cursor-pointer px-3 py-3 text-left transition-colors hover:bg-secondary sm:px-4",
-                            selected?.id === m.id && "bg-secondary",
-                          )}
+                          className="w-full cursor-pointer px-3 py-3 text-left transition-colors hover:bg-secondary sm:px-4"
                           onClick={() => void openMessage(m)}
                         >
                           <div className="flex items-center gap-2.5 sm:gap-3">
@@ -692,80 +878,8 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                 </ul>
               )}
             </div>
-            {/* Reader — reference layout: back square · subject · delete
-                square on top, sender row under it, body below. On mobile
-                it replaces the list; on desktop it sits beside it. */}
-            <div className={cn("min-h-48 sm:min-h-64", !selected && "hidden md:block")}>
-              {selected ? (
-                <div className="p-4 sm:p-5">
-                  {/* Top row — back / subject / delete */}
-                  <div className="flex items-start gap-3">
-                    <button
-                      type="button"
-                      aria-label="Back to inbox"
-                      onClick={() => setSelected(null)}
-                      className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background transition-colors hover:bg-secondary"
-                    >
-                      <ChevronLeft className="h-5 w-5" />
-                    </button>
-                    <h3 className="min-w-0 flex-1 pt-1.5 text-center text-base font-bold leading-snug sm:text-lg">
-                      {selected.subject}
-                    </h3>
-                    <button
-                      type="button"
-                      aria-label="Delete this message"
-                      disabled={deleting}
-                      onClick={() => void deleteMessage()}
-                      className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background transition-colors hover:bg-red-500/10 hover:text-red-500 disabled:cursor-wait disabled:opacity-50"
-                    >
-                      <Trash2 className="h-5 w-5" />
-                    </button>
-                  </div>
-
-                  {/* Sender row */}
-                  <div className="mt-4 flex items-center gap-3 border-b border-border pb-4">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-green-600 text-sm font-bold text-white shadow-sm">
-                      {senderInitials(selectedSender?.name ?? selected.from)}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-bold">
-                        {selectedSender?.name ?? selected.from}
-                      </span>
-                      {selectedSender && selectedSender.email !== selectedSender.name && (
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {selectedSender.email}
-                        </span>
-                      )}
-                    </span>
-                    <span className="shrink-0 text-[11px] text-muted-foreground">
-                      {formatRelativeTime(selected.receivedAt)}
-                    </span>
-                  </div>
-
-                  {selectedLoading ? (
-                    <p className="mt-4 text-sm text-muted-foreground">Loading message…</p>
-                  ) : selected.html ? (
-                    <iframe
-                      title={selected.subject}
-                      sandbox=""
-                      srcDoc={selected.html}
-                      className="mt-4 h-80 w-full rounded-xl border border-border bg-white sm:h-96"
-                    />
-                  ) : (
-                    <div className="mt-4 whitespace-pre-wrap text-sm leading-relaxed">
-                      {selected.body || selected.snippet}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="flex h-full flex-col items-center justify-center gap-2 px-5 py-8 text-center text-muted-foreground">
-                  <Mail className="h-8 w-8" />
-                  <p className="text-sm font-medium text-foreground">Select a message</p>
-                  <p className="text-xs">Open any email from the list to read it here.</p>
-                </div>
-              )}
-            </div>
-          </div>
+            </>
+          )}
         </Card>
 
         {/* Previous addresses live ONLY in the "Your Previous Addresses"
