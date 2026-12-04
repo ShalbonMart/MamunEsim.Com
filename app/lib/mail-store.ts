@@ -1,4 +1,5 @@
-import { TEMPMAIL_DOMAIN, type StoredMessage } from "~/lib/tempmail";
+import { TEMPMAIL_DOMAINS, escapeRegExp } from "~/lib/domains";
+import type { StoredMessage } from "~/lib/tempmail";
 import type { MailKVNamespace } from "~/lib/cloudflare-env";
 
 /**
@@ -18,11 +19,17 @@ export function inboxKey(address: string): string {
   return `inbox:${address.trim().toLowerCase()}`;
 }
 
+/**
+ * Address validation is driven by the shared TEMPMAIL_DOMAINS list
+ * (app/lib/domains.ts): an address is valid when its domain is one of the
+ * configured tempmail domains. Add a domain there and it is accepted here
+ * (and by the inbox API) automatically — no change needed in this file.
+ */
 const ADDRESS_PATTERN = new RegExp(
-  `^[a-z0-9._%+-]+@${TEMPMAIL_DOMAIN.replace(/\./g, "\\.")}$`,
+  `^[a-z0-9._%+-]+@(?:${TEMPMAIL_DOMAINS.map(escapeRegExp).join("|")})$`,
 );
 
-/** Normalise + validate an address for this domain. Returns null if invalid. */
+/** Normalise + validate an address on any configured domain. Returns null if invalid. */
 export function normalizeAddress(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const address = raw.trim().toLowerCase();

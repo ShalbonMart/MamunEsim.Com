@@ -1,10 +1,30 @@
 import { Button, Chip, Drawer, Separator } from "@heroui/react";
-import { Facebook, Mail, Minus, Moon, Plus, Send, ShoppingCart, Sun, Trash2, Zap } from "lucide-react";
+import { ArrowUp, Facebook, Mail, Menu, MessageCircle, Minus, Moon, Plus, Send, ShoppingCart, Sun, Trash2, Zap } from "lucide-react";
 import * as React from "react";
-import { Link, NavLink, useNavigate } from "react-router";
+import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { useCart } from "~/lib/cart";
-import { CONTACT, formatBDT } from "~/lib/products";
+import { CATEGORIES, CONTACT, formatBDT } from "~/lib/products";
 import { cn } from "~/lib/utils";
+
+/** Brand logo (public/logo.png) + wordmark, used in header and footer. */
+export function Logo({ size = 36 }: { size?: number }) {
+  return (
+    <span className="flex items-center gap-2.5">
+      <img
+        src="/logo.png"
+        alt="MamunEsim logo"
+        width={size}
+        height={size}
+        className="shrink-0 rounded-[22%] shadow-lg shadow-primary/25"
+        style={{ width: size, height: size }}
+      />
+      <span className="text-lg font-extrabold tracking-tight">
+        Mamun<span className="text-primary">Esim</span>
+        <span className="text-muted-foreground">.Com</span>
+      </span>
+    </span>
+  );
+}
 
 /* HeroUI v3 note: the library has no Navbar component, so the header/footer
    keep custom layout markup, but every interactive control inside them
@@ -47,74 +67,194 @@ const NAV = [
 
 export function Header() {
   const { count, setOpen } = useCart();
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  const location = useLocation();
+  // Close the mobile menu whenever the route changes.
+  React.useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname, location.hash]);
   return (
-    <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6">
-        <Link to="/" className="flex items-center gap-2">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary font-black text-lg text-primary-foreground shadow-lg shadow-primary/30">
-            M
+    <header className="sticky top-0 z-40">
+      {/* Announcement bar */}
+      <div className="bg-primary text-primary-foreground">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-3 gap-y-0.5 px-4 py-1.5 text-center text-[11px] font-semibold sm:px-6 sm:text-xs">
+          <span className="flex items-center gap-1.5">
+            <Zap className="h-3.5 w-3.5" /> Fast Delivery
           </span>
-          <span className="text-lg font-extrabold tracking-tight">
-            Mamun<span className="text-primary">Esim</span>
-            <span className="text-muted-foreground">.Com</span>
-          </span>
-        </Link>
-        <nav className="ml-6 hidden items-center gap-1 lg:flex">
-          {NAV.map((item) =>
-            item.to.startsWith("/#") || item.to === "/" ? (
-              <Link
-                key={item.label}
-                to={item.to}
-                className="rounded-full px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-              >
-                {item.label}
-              </Link>
-            ) : (
-              <NavLink
-                key={item.label}
-                to={item.to}
-                className={({ isActive }) =>
-                  cn(
-                    "rounded-full px-3 py-2 text-sm font-medium transition-colors hover:bg-secondary hover:text-foreground",
-                    isActive ? "bg-primary/10 text-primary" : "text-muted-foreground",
-                  )
-                }
-              >
-                {item.label}
-              </NavLink>
-            ),
-          )}
-        </nav>
-        <div className="ml-auto flex items-center gap-1">
-          <ThemeToggle />
-          <Button
-            isIconOnly
-            variant="outline"
-            className="relative"
-            aria-label="Open cart"
-            onPress={() => setOpen(true)}
+          <span aria-hidden>·</span>
+          <span>24/7 Support</span>
+          <span aria-hidden>·</span>
+          <a
+            href={`https://wa.me/${CONTACT.whatsappNumber}`}
+            target="_blank"
+            rel="noreferrer"
+            className="underline-offset-2 hover:underline"
           >
-            <ShoppingCart className="h-5 w-5" />
-            {count > 0 && (
-              <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-bold text-primary-foreground">
-                {count}
-              </span>
-            )}
-          </Button>
+            WhatsApp {CONTACT.whatsappDisplay}
+          </a>
         </div>
       </div>
-      <nav className="flex gap-1 overflow-x-auto px-4 pb-2 lg:hidden">
-        {NAV.map((item) => (
-          <Link
-            key={item.label}
-            to={item.to}
-            className="whitespace-nowrap rounded-full bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground"
-          >
-            {item.label}
+      <div className="border-b border-border/60 bg-background/80 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6">
+          <Link to="/" aria-label="MamunEsim home">
+            <Logo />
           </Link>
-        ))}
-      </nav>
+          <nav className="ml-6 hidden items-center gap-1 lg:flex">
+            {NAV.map((item) =>
+              item.to.startsWith("/#") || item.to === "/" ? (
+                <Link
+                  key={item.label}
+                  to={item.to}
+                  className="rounded-full px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                >
+                  {item.label}
+                </Link>
+              ) : (
+                <NavLink
+                  key={item.label}
+                  to={item.to}
+                  className={({ isActive }) =>
+                    cn(
+                      "rounded-full px-3 py-2 text-sm font-medium transition-colors hover:bg-secondary hover:text-foreground",
+                      isActive ? "bg-primary/10 text-primary" : "text-muted-foreground",
+                    )
+                  }
+                >
+                  {item.label}
+                </NavLink>
+              ),
+            )}
+          </nav>
+          <div className="ml-auto flex items-center gap-1">
+            <ThemeToggle />
+            <Button
+              isIconOnly
+              variant="outline"
+              className="relative"
+              aria-label="Open cart"
+              onPress={() => setOpen(true)}
+            >
+              <ShoppingCart className="h-5 w-5" />
+              {count > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-bold text-primary-foreground">
+                  {count}
+                </span>
+              )}
+            </Button>
+            <Button
+              isIconOnly
+              variant="outline"
+              className="lg:hidden"
+              aria-label="Open menu"
+              onPress={() => setMenuOpen(true)}
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
+          </div>
+        </div>
+      </div>
+      {/* Mobile menu — HeroUI Drawer */}
+      <Drawer isOpen={menuOpen} onOpenChange={setMenuOpen}>
+        <Drawer.Backdrop>
+          <Drawer.Content placement="left">
+            <Drawer.Dialog className="flex h-full flex-col">
+              <Drawer.CloseTrigger />
+              <Drawer.Header>
+                <Logo />
+              </Drawer.Header>
+              <Drawer.Body className="flex-1 overflow-y-auto">
+                <nav className="flex flex-col gap-1">
+                  {NAV.map((item) => (
+                    <Link
+                      key={item.label}
+                      to={item.to}
+                      onClick={() => setMenuOpen(false)}
+                      className="rounded-xl px-4 py-3 text-base font-semibold transition-colors hover:bg-secondary"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </nav>
+                <Separator className="my-5" />
+                <p className="px-4 text-xs font-bold uppercase tracking-widest text-muted-foreground">
+                  Order & Support
+                </p>
+                <div className="mt-3 flex flex-col gap-2 px-4">
+                  <a
+                    href={`https://wa.me/${CONTACT.whatsappNumber}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-2 text-sm font-medium hover:text-primary"
+                  >
+                    <MessageCircle className="h-4 w-4 text-emerald-500" /> WhatsApp {CONTACT.whatsappDisplay}
+                  </a>
+                  <a
+                    href={CONTACT.telegramUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-2 text-sm font-medium hover:text-primary"
+                  >
+                    <Send className="h-4 w-4 text-primary" /> Telegram {CONTACT.telegramHandle}
+                  </a>
+                  <a
+                    href={CONTACT.facebookUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-2 text-sm font-medium hover:text-primary"
+                  >
+                    <Facebook className="h-4 w-4 text-primary" /> Facebook {CONTACT.facebookName}
+                  </a>
+                </div>
+              </Drawer.Body>
+              <Drawer.Footer>
+                <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Zap className="h-3.5 w-3.5 text-primary" /> Fast Delivery | Reliable Service | 24/7 Support
+                </p>
+              </Drawer.Footer>
+            </Drawer.Dialog>
+          </Drawer.Content>
+        </Drawer.Backdrop>
+      </Drawer>
     </header>
+  );
+}
+
+/**
+ * Floating actions (rendered once in the root layout):
+ * a WhatsApp chat button and a back-to-top button, bottom-right,
+ * on both mobile and desktop.
+ */
+export function FloatingActions() {
+  const [showTop, setShowTop] = React.useState(false);
+  React.useEffect(() => {
+    const onScroll = () => setShowTop(window.scrollY > 600);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  return (
+    <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-2.5">
+      {showTop && (
+        <Button
+          isIconOnly
+          variant="outline"
+          aria-label="Back to top"
+          className="bg-card shadow-xl"
+          onPress={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        >
+          <ArrowUp className="h-5 w-5" />
+        </Button>
+      )}
+      <a
+        href={`https://wa.me/${CONTACT.whatsappNumber}?text=${encodeURIComponent("Hello MamunEsim! I have a question.")}`}
+        target="_blank"
+        rel="noreferrer"
+        aria-label="Chat on WhatsApp"
+        className="flex h-14 w-14 items-center justify-center rounded-full bg-[#22c55e] text-white shadow-2xl shadow-green-500/30 transition-transform hover:scale-105"
+      >
+        <MessageCircle className="h-7 w-7" />
+      </a>
+    </div>
   );
 }
 
@@ -123,16 +263,15 @@ export function Footer() {
   const openExternal = (url: string) => window.open(url, "_blank", "noreferrer");
   return (
     <footer id="contact" className="border-t border-border/60 bg-card/40">
-      <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-3">
+      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-2 lg:grid-cols-4">
         <div>
-          <p className="text-lg font-extrabold">
-            Mamun<span className="text-primary">Esim</span>.Com
-          </p>
-          <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
-            <Zap className="h-4 w-4 text-primary" /> Fast Delivery | Reliable Service | 24/7 Support
+          <Logo />
+          <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+            <Zap className="h-4 w-4 shrink-0 text-primary" /> Fast Delivery | Reliable Service | 24/7 Support
           </p>
           <p className="mt-2 text-sm text-muted-foreground">
-            eSIM, HTTP IP, Proxy, VPN & premium digital services.
+            eSIM, HTTP IP, Proxy, VPN & premium digital services — plus a free
+            private Temporary Mail for sign-ups and verification codes.
           </p>
         </div>
         <div className="text-sm">
@@ -142,6 +281,17 @@ export function Footer() {
             <li><Link className="hover:text-primary" to="/#products">Products</Link></li>
             <li><Link className="hover:text-primary" to="/#flash-deals">Flash Deals</Link></li>
             <li><Link className="hover:text-primary" to="/tempmail">Temporary Mail</Link></li>
+            <li><Link className="hover:text-primary" to="/#faq">FAQ</Link></li>
+          </ul>
+        </div>
+        <div className="text-sm">
+          <p className="mb-3 font-semibold">Categories</p>
+          <ul className="space-y-2 text-muted-foreground">
+            {CATEGORIES.map((c) => (
+              <li key={c}>
+                <Link className="hover:text-primary" to="/#products">{c}</Link>
+              </li>
+            ))}
           </ul>
         </div>
         <div className="text-sm">

@@ -12,7 +12,7 @@ Customer-ra cart-e product add kore ek tap-e **WhatsApp-e order** korte pare, ar
 | Full-stack Framework | React Router v8 (framework mode, SSR) — Website + Server |
 | UI | React |
 | Styling | Tailwind CSS 4 (`@tailwindcss/vite`) |
-| Components | **HeroUI v3** (`@heroui/react` 3.2.8 + `@heroui/styles`) — MAIN component library: Button, Card, Chip, Input, Modal, Drawer, Switch, Separator |
+| Components | **HeroUI v3** (`@heroui/react` 3.2.8 + `@heroui/styles`) — MAIN component library: Button, Card, Chip, Input, Modal, Drawer, Switch, Separator, Select, Accordion |
 | Animation | Motion (`motion` package) — hero, cards, page reveals (HeroUI overlays animate themselves) |
 | Icons | lucide-react |
 | Deploy target | Cloudflare Workers (`@cloudflare/vite-plugin` + wrangler) |
@@ -29,8 +29,10 @@ app/
   components/site.tsx       # Header, Footer, CartDrawer (HeroUI Drawer)
   components/tempmail.tsx   # Temporary Mail app UI
   lib/products.ts           # all 29 products + prices + contact info (single source of truth)
-  lib/tempmail.ts           # tempmail types/logic (address, token, settings)
+  lib/domains.ts            # TEMPMAIL_DOMAINS — tempmail domains-er single source of truth (multi-domain)
+  lib/tempmail.ts           # tempmail types/logic (address, links, recents, settings)
   lib/cart.tsx              # cart state (React context + localStorage)
+public/logo.png             # brand logo (header, footer, hero, tempmail, favicon)
 workers/app.ts              # Cloudflare Worker entry (SSR fetch handler + email handler)
 workers/email.ts            # Email Routing handler: parse mail (postal-mime) -> store in MAIL_KV
 wrangler.jsonc              # Cloudflare config
@@ -42,7 +44,7 @@ wrangler.jsonc              # Cloudflare config
 - `app/app.css`-e prothome `@import "tailwindcss";` tarpor `@import "@heroui/styles";` — ei order tai HeroUI-r official niyom।
 - HeroUI v3-te **kono Provider component lage na** — theming CSS-driven: `<html>`-e `dark` class + `data-theme="dark"` (default) ba `light` class + `data-theme="light"` thaklei theme bodle jay (`app/root.tsx`-er theme script + header-er ThemeToggle eta handle kore)।
 - Theme: MamunEsim-er magenta (`#e20074`) HeroUI-r semantic variable-e map kora ache — `--accent`, `--surface`, `--overlay`, `--field-*` — tai HeroUI Button/Card/Chip/Modal/Drawer sob site-er dark premium branding-ei render hoy।
-- Ja ja HeroUI diye kora: shob **Button**, product/feature **Card**, category/status **Chip**, search + custom-name **Input**, cart drawer + tempmail settings panel (**Drawer**), Change-address + QR (**Modal**), settings toggles (**Switch**), footer **Separator**।
+- Ja ja HeroUI diye kora: shob **Button**, product/feature **Card**, category/status **Chip**, search + custom-name **Input**, cart drawer + mobile menu + tempmail settings panel (**Drawer**), Change-address + QR + product Quick View (**Modal**), settings toggles (**Switch**), footer **Separator**, catalog sort + tempmail domain (**Select**), FAQ (**Accordion**)।
 - Note: HeroUI v3-te **Navbar component nai**, tai header/footer-er layout custom markup — kintu tar bhetorer shob interactive control HeroUI-i. Hero CTA link gula asol `<a>`/router link (HeroUI Button link hishebe render hoy na bole)।
 
 ## Local Development
@@ -94,8 +96,9 @@ npm run deploy
 - `/tempmail` khullei browser-e ekta `@mamunesim.com` address auto-generate hoy (sign-up lage na, receive-only)।
 - **Address generate 2 vabe hoy:** (A) **Random code** — 10-hex code (jemon `a09274d7fc`), (B) **USA name** — sundor American naam theke banano username (jemon `jamessmith4821`, `emilyjohnson`)। Address card-e **New USA name** / **New random code** one-tap button ache, ar **Change** dialog-eo 2 ta shuffle button + nijer pochonder custom naam (4–30 char, lowercase letter/number) bosano jay।
 - **Copy** (toast + Copied state), **Change**, **Save link** (private link copy hoy), **QR code** modal (download o kora jay)।
-- **Private link:** `/tempmail/i/<naam>` — link-er bhetorei address-er naam thake (jemon `/tempmail/i/jamessmith4821` khullei `jamessmith4821@mamunesim.com` inbox khulbe)। Tai ei link **jekono browser/device-e** khulle eki inbox ashe — mail server-e address onujayi store hoy।
-- **Recent inboxes:** je address-i banano/change/open kora hok, seta page-er **Recent inboxes** list-e theke jay (browser-er localStorage, max 20 ta) — click kore jekono purono inbox-e fire jawa jay, prottektar Copy address / Copy link / Remove o ache। Naam mone thakle **Open existing inbox**-e naam likhleo oi inbox khule jabe।
+- **Private link:** `/tempmail/i/<naam>` — link-er bhetorei address-er naam thake (jemon `/tempmail/i/jamessmith4821` khullei `jamessmith4821@mamunesim.com` inbox khulbe)। Tai ei link **jekono browser/device-e** khulle eki inbox ashe — mail server-e full address onujayi store hoy। Onno (non-primary) domain-er address-er link hoy `/tempmail/i/<naam>@<domain>` — niche Multi-domain section dekhun।
+- **Recent inboxes:** je address-i banano/change/open kora hok, seta page-er **Recent inboxes** list-e theke jay (browser-er localStorage, max 20 ta, **full address — naam + domain shoho**) — click kore jekono purono inbox-e fire jawa jay, prottektar Copy address / Copy link / Remove o ache। Naam mone thakle **Open existing inbox**-e naam (ba full address) likhleo oi inbox khule jabe।
+- **Multi-domain ready:** tempmail-er sob domain ekta matro list-e thake — `app/lib/domains.ts`-er `TEMPMAIL_DOMAINS`। Ekhon sudhu `mamunesim.com` ache bole page-e domain badge dekhay; list-e 2nd domain jog korlei page-e auto **domain selector** chole ashbe।
 - ⚠️ **Purono link somporke honest note:** ager (pre-rebuild) tempmail system-er save kora link diye purono inbox fire pawa jabe na — oi system-er token→address mapping sudhu oi browser-ei chilo, server-e chilo na, ar oi storage ekhon ar nai। **Kintu** purono address-er **naam ta mone thakle** Recent section-er **Open existing inbox**-e naam likhlei eki address khulbe, ar notun kore oi address-e mail pathale seta ei notun inbox-ei ashbe।
 - Inbox proti **5 second-e auto-refresh** kore `GET /api/tempmail/inbox?address=...` theke, manual **Refresh** button o ache, Settings panel-e 6 ta toggle (auto-refresh, sound, avatars, notifications, mark-as-read, show-deleted)।
 
@@ -144,6 +147,41 @@ npm run deploy
 > Problem hole age Dashboard → Email Routing → **Activity log** check korun: mail
 > okhane ashle bujhben routing kaj kore, er por Worker-er Logs (Workers & Pages →
 > mamunesim-com → Logs) dekhun `[tempmail]` log ashe kina।
+
+## Adding a second tempmail domain later
+
+Future-e tempmail-er jonno arekta domain add korte chaile puro system age thekei
+ready — domain list sudhu ek jaygay thake: **`app/lib/domains.ts` → `TEMPMAIL_DOMAINS`**।
+Frontend (address generate, domain selector, private link, recents, QR) ar backend
+(email handler KV-te full address onujayi store kore, ar `/api/tempmail/inbox`
+`TEMPMAIL_DOMAINS` diyei address validate kore) — 2 tai oi list thekei chole।
+
+**Step-by-step:**
+
+1. **Domain ta Cloudflare-e add korun** — Dashboard → **Add a site** diye notun
+   domain jog korun, registrar-e Cloudflare-er nameserver boshan, DNS active howa
+   porjonto opekkha korun।
+2. **Email Routing enable korun (notun domain-er jonno)** — Dashboard → notun
+   domain → **Email → Email Routing** → **Enable**। Cloudflare auto MX record
+   (`route1/2/3.mx.cloudflare.net`) bosiye dibe।
+3. **Catch-all ei same Worker-e pathan** — Email Routing → **Routing rules** →
+   **Catch-all** → Action: **Send to a Worker** → Worker: **mamunesim-com** →
+   Save + catch-all **on** korun।
+4. **Domain ta list-e jog korun** — `app/lib/domains.ts` edit korun:
+   ```ts
+   export const TEMPMAIL_DOMAINS: readonly string[] = [
+     "mamunesim.com",
+     "newdomain.com", // ← notun domain
+   ];
+   ```
+5. **Push / redeploy korun** — GitHub-e push korlei Cloudflare auto deploy kore
+   dibe। **Done** — `/tempmail` page-e ekhon auto ekta **domain selector** ashbe:
+   visitor jekono domain select kore address banate parbe, 2 domain-er inbox-i
+   eki page-e kaj korbe (mail alada address onujayi store hoy, mix hobe na)।
+   Notun domain-er private link hobe `/tempmail/i/<naam>@<newdomain>` form-e।
+
+> Note: notun domain-er jonno alada KV ba alada Worker lagbe na — eki
+> `MAIL_KV` ar eki `mamunesim-com` Worker-i sob domain handle korbe।
 
 ## Order System
 

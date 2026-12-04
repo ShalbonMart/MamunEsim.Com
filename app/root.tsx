@@ -8,7 +8,7 @@ import {
 } from "react-router";
 import type { Route } from "./+types/root";
 import "./app.css";
-import { CartDrawer, Footer, Header } from "~/components/site";
+import { CartDrawer, FloatingActions, Footer, Header } from "~/components/site";
 import { CartProvider } from "~/lib/cart";
 
 export const links: Route.LinksFunction = () => [
@@ -18,7 +18,8 @@ export const links: Route.LinksFunction = () => [
     rel: "stylesheet",
     href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap",
   },
-  { rel: "icon", href: "data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%23e20074%22/><text x=%2250%22 y=%2268%22 font-size=%2258%22 font-family=%22Arial%22 font-weight=%22900%22 fill=%22white%22 text-anchor=%22middle%22>M</text></svg>" },
+  { rel: "icon", type: "image/png", href: "/logo.png" },
+  { rel: "apple-touch-icon", href: "/logo.png" },
 ];
 
 /* HeroUI v3 theming is CSS-driven: it reads the `dark`/`light` class and
@@ -55,6 +56,7 @@ export default function App() {
         </main>
         <Footer />
         <CartDrawer />
+        <FloatingActions />
       </div>
     </CartProvider>
   );

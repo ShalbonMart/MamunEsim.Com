@@ -10,14 +10,17 @@ export function meta({}: Route.MetaArgs) {
 
 /**
  * Address-based private link: /tempmail/i/:token — despite the param name,
- * :token IS the address local part (e.g. /tempmail/i/jamessmith4821 opens
- * jamessmith4821@mamunesim.com on any device; mail is stored server-side
- * keyed by address).
+ * :token carries the address itself (mail is stored server-side keyed by
+ * full address, so the link opens the same inbox on any device):
+ *   /tempmail/i/jamessmith4821                  → jamessmith4821@mamunesim.com
+ *   /tempmail/i/jamessmith4821@newdomain.com    → that name on a second
+ *     configured domain (see TEMPMAIL_DOMAINS in app/lib/domains.ts).
+ * TempMailApp parses the param with parseRouteParam (app/lib/tempmail.ts).
  *
- * Migration note: links from the previous version carried a random 32-hex
- * token whose mapping existed only in one browser's localStorage, so they
- * cannot be resolved — TempMailApp validates the param as an address name
- * (4–30 chars) and falls back to normal /tempmail behaviour for them.
+ * Migration note: links from the pre-address version carried a random
+ * 32-hex token whose mapping existed only in one browser's localStorage,
+ * so they cannot be resolved — they fail validation and fall back to
+ * normal /tempmail behaviour.
  */
 export default function TempMailInboxPage({ params }: Route.ComponentProps) {
   return <TempMailApp routeName={params.token} />;

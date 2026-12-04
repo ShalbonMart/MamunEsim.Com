@@ -1,21 +1,21 @@
 import { motion } from "motion/react";
 import {
-  Button, Card, Chip, Drawer, Input, Modal, Switch,
+  Button, Card, Chip, Drawer, Input, ListBox, Modal, Select, Switch,
 } from "@heroui/react";
 import {
-  Check, Copy, Dices, Download, History, Inbox, Link2, Mail, QrCode,
-  RefreshCw, Settings as SettingsIcon, ShieldCheck, Sparkles, Timer,
-  Trash2, Zap,
+  ArrowLeft, Check, Copy, Dices, Download, History, Inbox, Link2, Mail,
+  QrCode, RefreshCw, Settings as SettingsIcon, ShieldCheck, Sparkles,
+  Timer, Trash2, Zap,
 } from "lucide-react";
 import QRCode from "qrcode";
 import * as React from "react";
 import { Link } from "react-router";
 import { formatBDT, PRODUCTS } from "~/lib/products";
 import {
-  DEFAULT_SETTINGS, addressFor, generateLocalPart, generateUSAName,
-  isValidCustomName, isValidRouteName, privateLinkFor,
-  recordRecentInbox, removeRecentInbox, type RecentInbox,
-  type TempMailSettings, type TempMessage,
+  DEFAULT_SETTINGS, TEMPMAIL_DOMAINS, addressFor, generateLocalPart,
+  generateUSAName, isTempmailDomain, isValidCustomName, parseRouteParam,
+  privateLinkFor, recordRecentInbox, removeRecentInbox, splitAddress,
+  type RecentInbox, type TempMailSettings, type TempMessage,
 } from "~/lib/tempmail";
 import { cn } from "~/lib/utils";
 
@@ -58,55 +58,113 @@ function playMailBeep() {
 
 interface StoredInbox {
   localPart: string;
+  /** Domain of the current address — one of TEMPMAIL_DOMAINS. */
+  domain: string;
   settings: TempMailSettings;
+}
+
+/**
+ * Domain control for the address card / Change dialog.
+ * With ONE configured domain it renders as a fixed "@domain" badge (no
+ * empty dropdown); with more domains in TEMPMAIL_DOMAINS it becomes a
+ * HeroUI Select. It appears automatically when a second domain is added
+ * to app/lib/domains.ts — no other code change needed.
+ */
+function DomainControl({
+  domain,
+  onChange,
+}: {
+  domain: string;
+  onChange: (domain: string) => void;
+}) {
+  if (TEMPMAIL_DOMAINS.length <= 1) {
+    return (
+      <Chip size="sm" variant="soft" color="accent">
+        <Chip.Label>@{domain}</Chip.Label>
+      </Chip>
+    );
+  }
+  return (
+    <Select
+      selectedKey={domain}
+      onSelectionChange={(key) => {
+        if (key) onChange(String(key));
+      }}
+      aria-label="Email domain"
+      className="w-56 max-w-full"
+    >
+      <Select.Trigger>
+        <Select.Value />
+        <Select.Indicator />
+      </Select.Trigger>
+      <Select.Popover>
+        <ListBox>
+          {TEMPMAIL_DOMAINS.map((d) => (
+            <ListBox.Item key={d} id={d} textValue={d}>
+              @{d}
+            </ListBox.Item>
+          ))}
+        </ListBox>
+      </Select.Popover>
+    </Select>
+  );
 }
 
 /**
  * Resolve the initial inbox.
  *
- * Address-based private links: the /tempmail/i/:token route param IS the
- * address local part now, so a valid param sets the address directly —
- * on any browser/device — and its mail loads from the API (mail is stored
- * server-side keyed by address).
+ * Address-based private links: the /tempmail/i/:token route param carries
+ * the address itself — "<name>" for the primary domain, or
+ * "<name>@<domain>" for any other configured domain (see parseRouteParam)
+ * — so a valid param sets the exact address directly, on any
+ * browser/device, and its mail loads from the API (mail is stored
+ * server-side keyed by full address).
  *
- * MIGRATION NOTE: links saved from the previous version carried a random
- * 32-hex token whose token→address mapping lived only in one browser's
- * localStorage, so they can never be resolved anywhere else. A 32-hex
- * param exceeds the 30-char name limit, fails isValidRouteName, and falls
- * back to normal /tempmail behaviour — we deliberately do NOT invent a
- * random address for it anymore (that was the "link opens a different
- * inbox" bug).
+ * MIGRATION NOTE: links saved from the pre-address version carried a
+ * random 32-hex token whose token→address mapping lived only in one
+ * browser's localStorage, so they can never be resolved anywhere else.
+ * Such params fail parseRouteParam and fall back to normal /tempmail
+ * behaviour — we deliberately do NOT invent a random address for them
+ * (that was the "link opens a different inbox" bug).
  */
-function loadStored(routeName?: string): StoredInbox {
+function loadStored(routeParam?: string): StoredInbox {
   let settings = DEFAULT_SETTINGS;
-  let storedLocal: string | undefined;
+  let stored: { localPart: string; domain: string } | undefined;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<StoredInbox>;
       settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
       if (parsed.localPart && isValidCustomName(parsed.localPart)) {
-        storedLocal = parsed.localPart;
+        stored = {
+          localPart: parsed.localPart,
+          // Pre-multi-domain stored state has no domain → primary domain.
+          domain:
+            parsed.domain && isTempmailDomain(parsed.domain)
+              ? parsed.domain.toLowerCase()
+              : TEMPMAIL_DOMAINS[0],
+        };
       }
     }
   } catch { /* ignore */ }
-  if (routeName && isValidRouteName(routeName)) {
-    return { localPart: routeName.toLowerCase(), settings };
-  }
+  const fromRoute = routeParam ? parseRouteParam(routeParam) : null;
+  if (fromRoute) return { ...fromRoute, settings };
   return {
-    localPart: storedLocal ?? generateLocalPart(),
+    localPart: stored?.localPart ?? generateLocalPart(),
+    domain: stored?.domain ?? TEMPMAIL_DOMAINS[0],
     settings,
   };
 }
 
 export function TempMailApp({ routeName }: { routeName?: string }) {
-  // A valid address-name in the URL resolves immediately (also in SSR, so
+  // A valid address in the URL resolves immediately (also in SSR, so
   // /tempmail/i/<name> renders that inbox directly). Plain /tempmail
   // still starts empty and resolves from localStorage on the client.
-  const routeLocal =
-    routeName && isValidRouteName(routeName) ? routeName.toLowerCase() : undefined;
+  const routeAddress = routeName ? parseRouteParam(routeName) : null;
   const [state, setState] = React.useState<StoredInbox | null>(() =>
-    routeLocal ? { localPart: routeLocal, settings: DEFAULT_SETTINGS } : null,
+    routeAddress
+      ? { ...routeAddress, settings: DEFAULT_SETTINGS }
+      : null,
   );
   const [recents, setRecents] = React.useState<RecentInbox[]>([]);
   const [openName, setOpenName] = React.useState("");
@@ -140,8 +198,8 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   // A route name always wins over the stored address, so a saved link
   // opens exactly the inbox it names.
   React.useEffect(() => {
-    setState(loadStored(routeLocal));
-  }, [routeLocal]);
+    setState(loadStored(routeName));
+  }, [routeName]);
 
   React.useEffect(() => {
     if (!state) return;
@@ -150,7 +208,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
     } catch { /* ignore */ }
   }, [state]);
 
-  const address = state ? addressFor(state.localPart) : "";
+  const address = state ? addressFor(state.localPart, state.domain) : "";
 
   // Load this address's read-ids whenever the address changes.
   React.useEffect(() => {
@@ -163,14 +221,15 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
 
   // Record every address that becomes current (generated, changed to,
   // switched to, or opened via a link) in the Recent inboxes list.
+  // Recents store the FULL address (name + domain).
   React.useEffect(() => {
     if (!state?.localPart) return;
-    setRecents(recordRecentInbox(state.localPart));
-  }, [state?.localPart]);
+    setRecents(recordRecentInbox(addressFor(state.localPart, state.domain)));
+  }, [state?.localPart, state?.domain]);
 
   const refresh = React.useCallback(async () => {
     if (!state) return;
-    const addr = addressFor(state.localPart);
+    const addr = addressFor(state.localPart, state.domain);
     try {
       const res = await fetch(
         `/api/tempmail/inbox?address=${encodeURIComponent(addr)}`,
@@ -215,14 +274,14 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
       // Apply read state first (respecting the mark-as-read setting).
       if (settingsRef.current.markAsRead) {
         readIdsRef.current.add(m.id);
-        saveReadIds(addressFor(state.localPart), readIdsRef.current);
+        saveReadIds(addressFor(state.localPart, state.domain), readIdsRef.current);
         setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, read: true } : x)));
       }
       setSelected(m);
       setSelectedLoading(true);
       try {
         const res = await fetch(
-          `/api/tempmail/inbox?address=${encodeURIComponent(addressFor(state.localPart))}&id=${encodeURIComponent(m.id)}`,
+          `/api/tempmail/inbox?address=${encodeURIComponent(addressFor(state.localPart, state.domain))}&id=${encodeURIComponent(m.id)}`,
         );
         if (res.ok) {
           const data = (await res.json()) as { message: TempMessage | null };
@@ -290,27 +349,40 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
     }
   };
 
-  const linkFor = (localPart: string) =>
-    `${window.location.origin}${privateLinkFor(localPart)}`;
+  const linkFor = (localPart: string, domain: string) =>
+    `${window.location.origin}${privateLinkFor(localPart, domain)}`;
 
   const saveLink = async () => {
-    // Address-based link: /tempmail/i/<localPart> — opens this exact
-    // inbox on any browser/device, no local token mapping involved.
-    await copyText(linkFor(state.localPart), "Inbox saved · private link copied");
+    // Address-based link: /tempmail/i/<name> on the primary domain, or
+    // /tempmail/i/<name>@<domain> on any other configured domain — opens
+    // this exact inbox on any browser/device, no local token involved.
+    await copyText(
+      linkFor(state.localPart, state.domain),
+      "Inbox saved · private link copied",
+    );
   };
 
   /** Switch the page to another inbox; its mail loads from the API. */
-  const switchToInbox = (localPart: string) => {
+  const switchToInbox = (localPart: string, domain: string = state.domain) => {
     const name = localPart.trim().toLowerCase();
-    if (!isValidCustomName(name)) {
+    const d = domain.trim().toLowerCase();
+    if (!isValidCustomName(name) || !isTempmailDomain(d)) {
       showToast("4–30 characters · lowercase letters and numbers only");
       return;
     }
-    setState((s) => (s ? { ...s, localPart: name } : s));
-    showToast(`Inbox opened · ${addressFor(name)}`);
+    setState((s) => (s ? { ...s, localPart: name, domain: d } : s));
+    showToast(`Inbox opened · ${addressFor(name, d)}`);
   };
 
-  /** One-tap new address in either generation mode. */
+  /** Change only the domain — the name stays, now on the new domain. */
+  const changeDomain = (domain: string) => {
+    const d = domain.trim().toLowerCase();
+    if (!isTempmailDomain(d)) return;
+    setState((s) => (s ? { ...s, domain: d } : s));
+    showToast(`Domain · @${d}`);
+  };
+
+  /** One-tap new address in either generation mode (current domain). */
   const newAddress = (mode: "usa" | "code") => {
     switchToInbox(mode === "usa" ? generateUSAName() : generateLocalPart());
   };
@@ -323,17 +395,29 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
     }
     setState((s) => (s ? { ...s, localPart: name } : s));
     setChangeOpen(false);
-    showToast(`Address changed to ${addressFor(name)}`);
+    showToast(`Address changed to ${addressFor(name, state.domain)}`);
   };
 
   const openExistingInbox = () => {
-    const name = openName.trim().toLowerCase().replace(/@.*$/, "");
-    if (!isValidCustomName(name)) {
+    const typed = openName.trim().toLowerCase();
+    // Accept either a bare name (uses the currently selected domain) or a
+    // full address on any configured domain.
+    if (typed.includes("@")) {
+      const split = splitAddress(typed);
+      if (!split) {
+        showToast("Enter a valid name on a supported domain");
+        return;
+      }
+      setOpenName("");
+      switchToInbox(split.localPart, split.domain);
+      return;
+    }
+    if (!isValidCustomName(typed)) {
       showToast("Enter the name part only · 4–30 lowercase letters/numbers");
       return;
     }
     setOpenName("");
-    switchToInbox(name);
+    switchToInbox(typed);
   };
 
   const crossSell = PRODUCTS.filter((p) =>
@@ -352,6 +436,25 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
       <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+        {/* Brand header */}
+        <div className="mb-6 flex items-center gap-3">
+          <img
+            src="/logo.png"
+            alt="MamunEsim logo"
+            width={44}
+            height={44}
+            className="h-11 w-11 shrink-0 rounded-[22%] shadow-lg shadow-primary/25"
+          />
+          <div className="min-w-0">
+            <p className="text-lg font-extrabold leading-tight tracking-tight">
+              Temporary Mail
+            </p>
+            <p className="truncate text-sm text-muted-foreground">
+              Free private inbox · MamunEsim
+            </p>
+          </div>
+        </div>
+
         {/* Address card */}
         <Card className="overflow-hidden">
           <Card.Content className="p-6 sm:p-8">
@@ -372,13 +475,20 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
             <h1 className="mt-3 break-all text-2xl font-extrabold tracking-tight sm:text-4xl">
               {address}
             </h1>
-            <div className="mt-6 flex flex-wrap gap-2.5">
-              <Button onPress={copyAddress} className={cn(copied && "bg-emerald-500 hover:bg-emerald-500")}>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Domain
+              </span>
+              <DomainControl domain={state.domain} onChange={changeDomain} />
+            </div>
+            <div className="mt-6 grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap">
+              <Button onPress={copyAddress} className={cn("w-full sm:w-auto", copied && "bg-emerald-500 hover:bg-emerald-500")}>
                 {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 {copied ? "Copied" : "Copy"}
               </Button>
               <Button
                 variant="outline"
+                className="w-full sm:w-auto"
                 onPress={() => {
                   setCustomName(generateUSAName());
                   setChangeOpen(true);
@@ -386,16 +496,16 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
               >
                 Change
               </Button>
-              <Button variant="outline" onPress={saveLink}>
+              <Button variant="outline" className="w-full sm:w-auto" onPress={saveLink}>
                 <Link2 className="h-4 w-4" /> Save link
               </Button>
-              <Button variant="outline" onPress={() => setQrOpen(true)}>
+              <Button variant="outline" className="w-full sm:w-auto" onPress={() => setQrOpen(true)}>
                 <QrCode className="h-4 w-4" /> QR code
               </Button>
-              <Button variant="outline" onPress={() => newAddress("usa")}>
+              <Button variant="outline" className="w-full sm:w-auto" onPress={() => newAddress("usa")}>
                 <Sparkles className="h-4 w-4" /> New USA name
               </Button>
-              <Button variant="outline" onPress={() => newAddress("code")}>
+              <Button variant="outline" className="w-full sm:w-auto" onPress={() => newAddress("code")}>
                 <Dices className="h-4 w-4" /> New random code
               </Button>
             </div>
@@ -406,8 +516,14 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
         {/* Inbox */}
         <Card className="mt-6 overflow-hidden">
           <div className="grid md:grid-cols-[2fr_3fr]">
-            {/* Message list */}
-            <div className="border-b border-border md:border-b-0 md:border-r">
+            {/* Message list — on mobile it hides while a message is open
+                (the reader takes over, with a Back button). */}
+            <div
+              className={cn(
+                "border-b border-border md:border-b-0 md:border-r",
+                selected && "hidden md:block",
+              )}
+            >
               <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-4">
                 <p className="flex items-center gap-2 font-bold">
                   <Inbox className="h-5 w-5 text-primary" /> Inbox {messages.length}
@@ -481,10 +597,18 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                 </ul>
               )}
             </div>
-            {/* Reader */}
-            <div className="min-h-64">
+            {/* Reader — on mobile it only shows once a message is tapped. */}
+            <div className={cn("min-h-64", !selected && "hidden md:block")}>
               {selected ? (
                 <div className="p-6">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="mb-4 md:hidden"
+                    onPress={() => setSelected(null)}
+                  >
+                    <ArrowLeft className="h-4 w-4" /> Back to inbox
+                  </Button>
                   <h3 className="text-lg font-bold">{selected.subject}</h3>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {selected.from} · {new Date(selected.receivedAt).toLocaleString()}
@@ -534,7 +658,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
 
             {/* Open an inbox you remember by name */}
             <div className="mt-4 flex items-center gap-2">
-              <div className="relative flex-1">
+              <div className="relative min-w-0 flex-1">
                 <Input
                   value={openName}
                   onChange={(e) => setOpenName(e.target.value.toLowerCase())}
@@ -547,7 +671,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                   aria-label="Open existing inbox by name"
                 />
                 <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
-                  @mamunesim.com
+                  @{state.domain}
                 </span>
               </div>
               <Button onPress={openExistingInbox}>Open</Button>
@@ -560,11 +684,11 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
             ) : (
               <ul className="mt-4 divide-y divide-border">
                 {recents.map((r) => {
-                  const itemAddress = addressFor(r.localPart);
-                  const isCurrent = r.localPart === state.localPart;
+                  const itemAddress = r.address;
+                  const isCurrent = r.address === address;
                   return (
                     <li
-                      key={r.localPart}
+                      key={r.address}
                       className={cn(
                         "flex flex-wrap items-center gap-x-3 gap-y-2 py-3",
                         isCurrent && "rounded-lg bg-secondary/60 px-2",
@@ -572,7 +696,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                     >
                       <button
                         className="min-w-0 flex-1 cursor-pointer text-left"
-                        onClick={() => switchToInbox(r.localPart)}
+                        onClick={() => switchToInbox(r.localPart, r.domain)}
                       >
                         <span className="flex items-center gap-2">
                           <span className="truncate text-sm font-semibold">{itemAddress}</span>
@@ -601,7 +725,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                           size="sm"
                           variant="ghost"
                           aria-label={`Copy link for ${itemAddress}`}
-                          onPress={() => void copyText(linkFor(r.localPart), "Private link copied")}
+                          onPress={() => void copyText(linkFor(r.localPart, r.domain), "Private link copied")}
                         >
                           <Link2 className="h-4 w-4" />
                         </Button>
@@ -611,7 +735,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                           variant="ghost"
                           aria-label={`Remove ${itemAddress} from recent list`}
                           onPress={() => {
-                            setRecents(removeRecentInbox(r.localPart));
+                            setRecents(removeRecentInbox(r.address));
                             showToast("Removed from recent list");
                           }}
                         >
@@ -632,7 +756,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
             Your private temporary mail in one tap
           </h2>
           <p className="mx-auto mt-3 max-w-2xl text-muted-foreground">
-            Use a disposable @mamunesim.com address for sign-ups and verification codes.
+            Use a disposable @{state.domain} address for sign-ups and verification codes.
             Messages arrive live — no sign-up, no spam, no waiting.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-2.5">
@@ -702,7 +826,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                   Pick a new address. Your current inbox and messages stay the same.
                 </p>
                 <div className="mt-4 flex items-center gap-2">
-                  <div className="relative flex-1">
+                  <div className="relative min-w-0 flex-1">
                     <Input
                       value={customName}
                       onChange={(e) => setCustomName(e.target.value.toLowerCase())}
@@ -712,9 +836,13 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                       aria-label="Custom email name"
                     />
                     <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
-                      @mamunesim.com
+                      @{state.domain}
                     </span>
                   </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-muted-foreground">Domain:</span>
+                  <DomainControl domain={state.domain} onChange={changeDomain} />
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <span className="text-xs text-muted-foreground">Generate:</span>

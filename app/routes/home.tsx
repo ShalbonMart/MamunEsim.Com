@@ -1,12 +1,12 @@
 import { motion } from "motion/react";
 import {
-  CheckCircle2, Clock, Flame, Globe, Headset, Mail, Search, ShieldCheck,
+  CheckCircle2, Clock, Eye, Flame, Headset, Lock, Mail, Search, ShieldCheck,
   ShoppingCart, Star, Zap,
 } from "lucide-react";
 import * as React from "react";
 import { Link } from "react-router";
 import type { Route } from "./+types/home";
-import { Button, Card, Chip, Input } from "@heroui/react";
+import { Accordion, Button, Card, Chip, Input, ListBox, Modal, Select } from "@heroui/react";
 import { useCart } from "~/lib/cart";
 import {
   BEST_SELLERS, CATEGORIES, FLASH_DEALS, PRODUCTS, whatsappOrderLink,
@@ -46,8 +46,96 @@ function useCountdownToMidnight() {
   return left;
 }
 
+/* ── Product Quick View (HeroUI Modal) ─────────────────────────────────── */
+const QuickViewContext = React.createContext<{ open: (p: Product) => void }>({
+  open: () => {},
+});
+const useQuickView = () => React.useContext(QuickViewContext);
+
+function QuickViewModal({
+  product,
+  onClose,
+}: {
+  product: Product | null;
+  onClose: () => void;
+}) {
+  const { add, setOpen } = useCart();
+  const orderLink = product
+    ? whatsappOrderLink([
+        `• ${product.name} × 1 — ${formatBDT(product.price)}`,
+        `Total: ${formatBDT(product.price)}`,
+      ])
+    : "";
+  return (
+    <Modal isOpen={product !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <Modal.Backdrop>
+        <Modal.Container>
+          <Modal.Dialog className="sm:max-w-[480px]">
+            <Modal.CloseTrigger />
+            {product && (
+              <>
+                <Modal.Header>
+                  <Modal.Heading>{product.name}</Modal.Heading>
+                </Modal.Header>
+                <Modal.Body>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Chip size="sm" variant="soft">
+                      <Chip.Label>{product.category}</Chip.Label>
+                    </Chip>
+                    {product.bestSeller && (
+                      <Chip size="sm" variant="soft" color="warning">
+                        <Star className="h-3 w-3" />
+                        <Chip.Label>Best Seller</Chip.Label>
+                      </Chip>
+                    )}
+                    {product.flashDeal && (
+                      <Chip size="sm" variant="soft" color="accent">
+                        <Flame className="h-3 w-3" />
+                        <Chip.Label>Flash Deal</Chip.Label>
+                      </Chip>
+                    )}
+                  </div>
+                  <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                    {product.detail}
+                  </p>
+                  <p className="mt-4 text-3xl font-black text-primary">
+                    {formatBDT(product.price)}
+                  </p>
+                  <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                    Order WhatsApp-e confirm hoy — fast delivery, 24/7 support.
+                  </p>
+                </Modal.Body>
+                <Modal.Footer>
+                  <Button
+                    variant="outline"
+                    onPress={() => {
+                      add(product);
+                      onClose();
+                      setOpen(true);
+                    }}
+                  >
+                    <ShoppingCart className="h-4 w-4" /> Add to Cart
+                  </Button>
+                  <Button
+                    className="bg-[#22c55e] font-semibold text-white hover:bg-[#1eb856]"
+                    onPress={() => window.open(orderLink, "_blank", "noreferrer")}
+                  >
+                    Order on WhatsApp
+                  </Button>
+                </Modal.Footer>
+              </>
+            )}
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+    </Modal>
+  );
+}
+
 export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
   const { add, setOpen } = useCart();
+  const quickView = useQuickView();
   const orderLink = whatsappOrderLink([
     `• ${product.name} × 1 — ${formatBDT(product.price)}`,
     `Total: ${formatBDT(product.price)}`,
@@ -95,6 +183,14 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
               <ShoppingCart className="h-4 w-4" /> Add to Cart
             </Button>
             <Button
+              isIconOnly
+              variant="outline"
+              aria-label={`Quick view ${product.name}`}
+              onPress={() => quickView.open(product)}
+            >
+              <Eye className="h-4 w-4" />
+            </Button>
+            <Button
               aria-label={`Order ${product.name} on WhatsApp`}
               className="bg-[#22c55e] font-semibold text-white hover:bg-[#1eb856]"
               onPress={() => window.open(orderLink, "_blank", "noreferrer")}
@@ -129,6 +225,7 @@ function BestSellers() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.45, delay: i * 0.1 }}
+            className="h-full"
           >
             <Card className="relative h-full overflow-hidden border-primary/30 bg-gradient-to-br from-primary/15 via-card to-card">
               <Card.Content className="p-7">
@@ -218,15 +315,23 @@ function FlashDeals() {
   );
 }
 
+type SortKey = "featured" | "price-asc" | "price-desc";
+
 function Catalog() {
   const [query, setQuery] = React.useState("");
   const [category, setCategory] = React.useState<Category | "All">("All");
+  const [sort, setSort] = React.useState<SortKey>("featured");
   const filtered = PRODUCTS.filter((p) => {
     const matchCategory = category === "All" || p.category === category;
     const q = query.trim().toLowerCase();
     const matchQuery =
       !q || p.name.toLowerCase().includes(q) || p.detail.toLowerCase().includes(q);
     return matchCategory && matchQuery;
+  });
+  const sorted = [...filtered].sort((a, b) => {
+    if (sort === "price-asc") return a.price - b.price;
+    if (sort === "price-desc") return b.price - a.price;
+    return 0; // featured = price-list order
   });
 
   return (
@@ -236,17 +341,40 @@ function Catalog() {
         {PRODUCTS.length} ta product — eSIM, IP, Proxy, VPN & paid services.
       </p>
 
-      <div className="relative mt-7 max-w-xl">
-        <Search className="pointer-events-none absolute left-4 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search products… (e.g. T-Mobile, VPN, Proxy)"
-          className="pl-11"
-          fullWidth
-          aria-label="Search products"
-        />
+      <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative w-full max-w-xl flex-1">
+          <Search className="pointer-events-none absolute left-4 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search products… (e.g. T-Mobile, VPN, Proxy)"
+            className="pl-11"
+            fullWidth
+            aria-label="Search products"
+          />
+        </div>
+        <Select
+          selectedKey={sort}
+          onSelectionChange={(key) => setSort((key as SortKey) ?? "featured")}
+          aria-label="Sort products"
+          className="w-full shrink-0 sm:w-60"
+        >
+          <Select.Trigger>
+            <Select.Value />
+            <Select.Indicator />
+          </Select.Trigger>
+          <Select.Popover>
+            <ListBox>
+              <ListBox.Item id="featured" textValue="Featured">Featured</ListBox.Item>
+              <ListBox.Item id="price-asc" textValue="Price: Low to High">Price: Low to High</ListBox.Item>
+              <ListBox.Item id="price-desc" textValue="Price: High to Low">Price: High to Low</ListBox.Item>
+            </ListBox>
+          </Select.Popover>
+        </Select>
       </div>
+      <p className="mt-3 text-xs text-muted-foreground" aria-live="polite">
+        Showing {sorted.length} of {PRODUCTS.length} products
+      </p>
 
       <div className="mt-5 flex flex-wrap gap-2">
         {(["All", ...CATEGORIES] as const).map((c) => (
@@ -262,13 +390,13 @@ function Catalog() {
         ))}
       </div>
 
-      {filtered.length === 0 ? (
+      {sorted.length === 0 ? (
         <p className="mt-10 rounded-3xl border border-dashed border-border p-10 text-center text-muted-foreground">
           Kono product pawa jayni — onno naam diye search kore dekhun.
         </p>
       ) : (
         <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {filtered.map((p, i) => (
+          {sorted.map((p, i) => (
             <ProductCard key={p.id} product={p} index={i} />
           ))}
         </div>
@@ -277,21 +405,93 @@ function Catalog() {
   );
 }
 
+const FAQS: { q: string; a: string }[] = [
+  {
+    q: "Kivabe order korbo?",
+    a: "Product card theke Add to Cart kore cart theke Checkout on WhatsApp chap din — puro order list shoho message WhatsApp-e ready hoye jabe. Chaile jekono product-er pashe Order button diyeo direct ekta product order korte parben.",
+  },
+  {
+    q: "Delivery kivabe pabo?",
+    a: "Sob product digital — order WhatsApp-e confirm howar por delivery-o WhatsApp/Telegram-ei pathiye deya hoy. Kono physical shipping nai, tai delivery fast hoy.",
+  },
+  {
+    q: "Payment kivabe korbo?",
+    a: "Website-e online payment nai — order confirm korar somoy WhatsApp chat-ei payment-er bistarito deya hobe. Order na diye age kichu pathanor dorkar nai.",
+  },
+  {
+    q: "eSIM gula ki original? Validity koto?",
+    a: "Hya — 100% new activation, modified/old/used kichu sell kora hoy na. Original T-Mobile eSIM-e 5GB data, unlimited text & calls shoho 1 month validity ache. Baki product-er validity prottek card-er detail-e lekha ache (jemon VPN 7 days / 1 month).",
+  },
+  {
+    q: "Temporary Mail kivabe kaj kore?",
+    a: "Uporer menu theke Temporary Mail-e gelei ekta free @mamunesim.com address toiri hoye jay — sign-up lage na. Eta receive-only inbox: sign-up ar verification code-er jonno use korun. Address kokhono expire hoy na, ar apnar save kora private link diye jekono device theke eki inbox khola jay.",
+  },
+  {
+    q: "Number change ba replacement ki ache?",
+    a: "Original T-Mobile eSIM-e unlimited number change subidha ache. Utel Physical eSIM-e replacement guarantee ache — baki product-e ja subidha ache ta prottek product-er detail-e ullekh kora ache.",
+  },
+];
+
+function Faq() {
+  return (
+    <section id="faq" className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
+      <div className="mx-auto max-w-3xl">
+        <div className="text-center">
+          <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">FAQ</h2>
+          <p className="mt-2 text-muted-foreground">
+            Order, delivery ar Temporary Mail niye common proshner uttor.
+          </p>
+        </div>
+        <Accordion className="mt-8" variant="surface">
+          {FAQS.map((f, i) => (
+            <Accordion.Item key={f.q} id={`faq-${i}`}>
+              <Accordion.Heading>
+                <Accordion.Trigger>
+                  {f.q}
+                  <Accordion.Indicator />
+                </Accordion.Trigger>
+              </Accordion.Heading>
+              <Accordion.Panel>
+                <Accordion.Body>{f.a}</Accordion.Body>
+              </Accordion.Panel>
+            </Accordion.Item>
+          ))}
+        </Accordion>
+      </div>
+    </section>
+  );
+}
+
 const FEATURES = [
   { icon: Zap, title: "Fast Delivery", text: "Order er por druto delivery — WhatsApp-e confirm kore pathiye deya hoy." },
   { icon: ShieldCheck, title: "Reliable Service", text: "Trusted seller — original products, no modified/old/used items." },
   { icon: Headset, title: "24/7 Support", text: "WhatsApp, Telegram & Facebook — jekono somoy support paben." },
-  { icon: Globe, title: "Global eSIM & IP", text: "USA eSIM, HTTP IP, proxy & VPN — sob ek jaigay." },
+  { icon: Lock, title: "Secure Ordering", text: "Order hoy direct WhatsApp-e — seller-er sathei kotha bole confirm korun, kono fake checkout page nai." },
 ];
 
 export default function Home() {
+  const [quickProduct, setQuickProduct] = React.useState<Product | null>(null);
+  const quickViewValue = React.useMemo(
+    () => ({ open: (p: Product) => setQuickProduct(p) }),
+    [],
+  );
   return (
-    <>
+    <QuickViewContext.Provider value={quickViewValue}>
       {/* Hero */}
       <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-[42rem] -translate-x-1/2 rounded-full bg-primary/25 blur-3xl" />
-        <div className="relative mx-auto max-w-7xl px-4 pb-16 pt-16 text-center sm:px-6 sm:pt-24">
+        <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-[42rem] max-w-full -translate-x-1/2 rounded-full bg-primary/25 blur-3xl" />
+        <div className="relative mx-auto max-w-7xl px-4 pb-16 pt-14 text-center sm:px-6 sm:pt-20">
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
+            <motion.img
+              src="/logo.png"
+              alt="MamunEsim logo"
+              width={96}
+              height={96}
+              initial={{ opacity: 0, scale: 0.85 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.45 }}
+              className="mx-auto mb-6 h-20 w-20 rounded-[22%] shadow-2xl shadow-primary/30 sm:h-24 sm:w-24"
+            />
             <Chip variant="soft" color="warning" className="mb-5">
               <Star className="h-3 w-3" />
               <Chip.Label>#1 Top Rated eSIM Seller</Chip.Label>
@@ -327,6 +527,24 @@ export default function Home() {
                 </span>
               ))}
             </div>
+            {/* Trust stats */}
+            <div className="mx-auto mt-10 grid max-w-xl grid-cols-3 gap-3">
+              {[
+                { v: `${PRODUCTS.length}+`, l: "Products" },
+                { v: "24/7", l: "Support" },
+                { v: "100%", l: "Original · New" },
+              ].map((s) => (
+                <div
+                  key={s.l}
+                  className="rounded-2xl border border-border bg-card/60 px-2 py-4"
+                >
+                  <p className="text-xl font-black text-primary sm:text-2xl">{s.v}</p>
+                  <p className="mt-0.5 text-[11px] font-medium text-muted-foreground sm:text-xs">
+                    {s.l}
+                  </p>
+                </div>
+              ))}
+            </div>
           </motion.div>
         </div>
       </section>
@@ -335,30 +553,43 @@ export default function Home() {
       <FlashDeals />
       <Catalog />
 
-      {/* Features */}
+      {/* Why choose us */}
       <section className="border-t border-border/60 bg-card/40">
-        <div className="mx-auto grid max-w-7xl gap-5 px-4 py-14 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
-          {FEATURES.map((f, i) => (
-            <motion.div
-              key={f.title}
-              initial={{ opacity: 0, y: 16 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.35, delay: i * 0.07 }}
-            >
-              <Card className="h-full">
-                <Card.Content className="p-6">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-                    <f.icon className="h-5 w-5" />
-                  </span>
-                  <h3 className="mt-4 font-bold">{f.title}</h3>
-                  <p className="mt-1.5 text-sm text-muted-foreground">{f.text}</p>
-                </Card.Content>
-              </Card>
-            </motion.div>
-          ))}
+        <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
+          <div className="mb-8 text-center">
+            <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Why Choose MamunEsim</h2>
+            <p className="mt-2 text-muted-foreground">
+              Fast Delivery · Reliable Service · 24/7 Support · Secure ordering via WhatsApp.
+            </p>
+          </div>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {FEATURES.map((f, i) => (
+              <motion.div
+                key={f.title}
+                initial={{ opacity: 0, y: 16 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true }}
+                transition={{ duration: 0.35, delay: i * 0.07 }}
+                className="h-full"
+              >
+                <Card className="h-full">
+                  <Card.Content className="p-6">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+                      <f.icon className="h-5 w-5" />
+                    </span>
+                    <h3 className="mt-4 font-bold">{f.title}</h3>
+                    <p className="mt-1.5 text-sm text-muted-foreground">{f.text}</p>
+                  </Card.Content>
+                </Card>
+              </motion.div>
+            ))}
+          </div>
         </div>
       </section>
-    </>
+
+      <Faq />
+
+      <QuickViewModal product={quickProduct} onClose={() => setQuickProduct(null)} />
+    </QuickViewContext.Provider>
   );
 }

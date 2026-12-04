@@ -4,8 +4,12 @@ import { normalizeAddress, readInbox } from "~/lib/mail-store";
 import type { InboxResponse, StoredMessage, TempMessage } from "~/lib/tempmail";
 
 /**
- * GET /api/tempmail/inbox?address=<local>@mamunesim.com
+ * GET /api/tempmail/inbox?address=<local>@<any configured tempmail domain>
  *   → { address, messages: [{ id, from, subject, date, snippet, … }], updatedAt }
+ *
+ * Address validation (in mail-store.normalizeAddress) accepts any domain
+ * from the shared TEMPMAIL_DOMAINS list (app/lib/domains.ts); addresses on
+ * other domains are rejected with 400.
  *
  * GET /api/tempmail/inbox?address=…&id=<message id>
  *   → { address, message: { …, body (full text), html }, updatedAt }

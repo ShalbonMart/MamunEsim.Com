@@ -1,4 +1,17 @@
-export const TEMPMAIL_DOMAIN = "mamunesim.com";
+import {
+  PRIMARY_TEMPMAIL_DOMAIN,
+  TEMPMAIL_DOMAINS,
+  isTempmailDomain,
+} from "./domains";
+
+export { TEMPMAIL_DOMAINS, PRIMARY_TEMPMAIL_DOMAIN, isTempmailDomain };
+
+/**
+ * The primary tempmail domain. Kept for backward compatibility — new code
+ * should use the multi-domain helpers from ./domains (TEMPMAIL_DOMAINS)
+ * plus addressFor(localPart, domain).
+ */
+export const TEMPMAIL_DOMAIN = PRIMARY_TEMPMAIL_DOMAIN;
 
 export interface TempMessage {
   id: string;
@@ -132,20 +145,79 @@ export function isValidCustomName(name: string): boolean {
  * fall back to normal /tempmail behaviour (see component migration note).
  */
 export function isValidRouteName(param: string): boolean {
-  return isValidCustomName(param.toLowerCase());
+  return parseRouteParam(param) !== null;
 }
 
-export function addressFor(localPart: string): string {
-  return `${localPart}@${TEMPMAIL_DOMAIN}`;
+export function addressFor(
+  localPart: string,
+  domain: string = PRIMARY_TEMPMAIL_DOMAIN,
+): string {
+  return `${localPart}@${domain}`;
 }
 
 /**
- * Address-based private link: /tempmail/i/<localPart>.
- * The link carries the address itself, so it opens the same inbox on ANY
- * browser/device — mail is stored server-side keyed by address.
+ * Address-based private link. The link carries the address itself, so it
+ * opens the same inbox on ANY browser/device — mail is stored server-side
+ * keyed by full address.
+ *
+ * Link scheme (ONE scheme, used everywhere):
+ *   primary domain:  /tempmail/i/<localPart>
+ *   other domains:   /tempmail/i/<localPart>@<domain>
+ * parseRouteParam below is the exact inverse.
  */
-export function privateLinkFor(localPart: string): string {
-  return `/tempmail/i/${localPart}`;
+export function privateLinkFor(
+  localPart: string,
+  domain: string = PRIMARY_TEMPMAIL_DOMAIN,
+): string {
+  const name = localPart.trim().toLowerCase();
+  const d = domain.trim().toLowerCase();
+  return d === PRIMARY_TEMPMAIL_DOMAIN
+    ? `/tempmail/i/${name}`
+    : `/tempmail/i/${name}@${d}`;
+}
+
+export interface RouteAddress {
+  localPart: string;
+  domain: string;
+}
+
+/**
+ * Parse a /tempmail/i/:token route param into { localPart, domain }.
+ * Accepts "<localPart>" (primary domain) and "<localPart>@<domain>"
+ * (domain must be in TEMPMAIL_DOMAINS). Returns null for anything else —
+ * including legacy 32-hex token links, which cannot be resolved.
+ */
+export function parseRouteParam(param: string): RouteAddress | null {
+  let raw = param.trim().toLowerCase();
+  try {
+    raw = decodeURIComponent(raw);
+  } catch { /* keep raw */ }
+  const at = raw.lastIndexOf("@");
+  if (at === -1) {
+    return isValidCustomName(raw)
+      ? { localPart: raw, domain: PRIMARY_TEMPMAIL_DOMAIN }
+      : null;
+  }
+  const localPart = raw.slice(0, at);
+  const domain = raw.slice(at + 1);
+  return isValidCustomName(localPart) && isTempmailDomain(domain)
+    ? { localPart, domain }
+    : null;
+}
+
+/**
+ * Split a full address ("name@domain") into { localPart, domain } when
+ * the domain is a configured tempmail domain; otherwise null.
+ */
+export function splitAddress(address: string): RouteAddress | null {
+  const raw = address.trim().toLowerCase();
+  const at = raw.lastIndexOf("@");
+  if (at === -1) return null;
+  const localPart = raw.slice(0, at);
+  const domain = raw.slice(at + 1);
+  return isValidCustomName(localPart) && isTempmailDomain(domain)
+    ? { localPart, domain }
+    : null;
 }
 
 /* ── Recent inboxes (localStorage) ──────────────────────────────────────
@@ -155,9 +227,19 @@ export function privateLinkFor(localPart: string): string {
  * only a local history of names.
  */
 export interface RecentInbox {
+  /** Full address, e.g. "jamessmith4821@mamunesim.com" — the list key. */
+  address: string;
   localPart: string;
+  domain: string;
   createdAt: number;
   lastOpenedAt: number;
+}
+
+/** Shape written by the pre-multi-domain version (localPart only). */
+interface LegacyRecentInbox {
+  localPart?: string;
+  createdAt?: number;
+  lastOpenedAt?: number;
 }
 
 export const RECENT_INBOXES_KEY = "mamunesim:recent-inboxes";
@@ -167,10 +249,41 @@ export function loadRecentInboxes(): RecentInbox[] {
   try {
     const raw = localStorage.getItem(RECENT_INBOXES_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as RecentInbox[];
+    const parsed = JSON.parse(raw) as (RecentInbox | LegacyRecentInbox)[];
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((r) => r && isValidCustomName(String(r.localPart ?? "")))
+    const out: RecentInbox[] = [];
+    for (const entry of parsed) {
+      if (!entry) continue;
+      // New shape: full address present — validate + rebuild from it.
+      const withAddress = entry as Partial<RecentInbox>;
+      if (typeof withAddress.address === "string") {
+        const split = splitAddress(withAddress.address);
+        if (!split) continue;
+        out.push({
+          address: addressFor(split.localPart, split.domain),
+          localPart: split.localPart,
+          domain: split.domain,
+          createdAt: Number(withAddress.createdAt) || Date.now(),
+          lastOpenedAt: Number(withAddress.lastOpenedAt) || Date.now(),
+        });
+        continue;
+      }
+      // Legacy shape: localPart only — it was on the primary domain.
+      const legacy = entry as LegacyRecentInbox;
+      const name = String(legacy.localPart ?? "").trim().toLowerCase();
+      if (!isValidCustomName(name)) continue;
+      out.push({
+        address: addressFor(name, PRIMARY_TEMPMAIL_DOMAIN),
+        localPart: name,
+        domain: PRIMARY_TEMPMAIL_DOMAIN,
+        createdAt: Number(legacy.createdAt) || Date.now(),
+        lastOpenedAt: Number(legacy.lastOpenedAt) || Date.now(),
+      });
+    }
+    // Dedupe by full address, keep order (most recent first).
+    const seen = new Set<string>();
+    return out
+      .filter((r) => (seen.has(r.address) ? false : (seen.add(r.address), true)))
       .slice(0, MAX_RECENT_INBOXES);
   } catch {
     return [];
@@ -186,24 +299,31 @@ function saveRecentInboxes(list: RecentInbox[]) {
   } catch { /* ignore */ }
 }
 
-/** Record (or touch) an address in the recent list; returns the new list. */
-export function recordRecentInbox(localPart: string): RecentInbox[] {
-  const name = localPart.trim().toLowerCase();
-  if (!isValidCustomName(name)) return loadRecentInboxes();
+/** Record (or touch) a FULL address in the recent list; returns the new list. */
+export function recordRecentInbox(address: string): RecentInbox[] {
+  const split = splitAddress(address);
+  if (!split) return loadRecentInboxes();
+  const full = addressFor(split.localPart, split.domain);
   const now = Date.now();
   const existing = loadRecentInboxes();
-  const prev = existing.find((r) => r.localPart === name);
+  const prev = existing.find((r) => r.address === full);
   const next: RecentInbox[] = [
-    { localPart: name, createdAt: prev?.createdAt ?? now, lastOpenedAt: now },
-    ...existing.filter((r) => r.localPart !== name),
+    {
+      address: full,
+      localPart: split.localPart,
+      domain: split.domain,
+      createdAt: prev?.createdAt ?? now,
+      lastOpenedAt: now,
+    },
+    ...existing.filter((r) => r.address !== full),
   ].slice(0, MAX_RECENT_INBOXES);
   saveRecentInboxes(next);
   return next;
 }
 
-/** Remove an address from the recent list; returns the new list. */
-export function removeRecentInbox(localPart: string): RecentInbox[] {
-  const next = loadRecentInboxes().filter((r) => r.localPart !== localPart);
+/** Remove a FULL address from the recent list; returns the new list. */
+export function removeRecentInbox(address: string): RecentInbox[] {
+  const next = loadRecentInboxes().filter((r) => r.address !== address);
   saveRecentInboxes(next);
   return next;
 }
