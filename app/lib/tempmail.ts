@@ -131,10 +131,17 @@ export function generateCustomSuggestion(): string {
   return generateUSAName();
 }
 
-export const CUSTOM_NAME_PATTERN = /^[a-z0-9]{4,30}$/;
+/**
+ * Valid email local part: 1–30 chars, letters/numbers with dots,
+ * underscores, hyphens or plus inside (e.g. "james.watson85"). Must
+ * start and end with a letter or number, and dots cannot repeat.
+ * Case never matters — validation normalizes to lowercase first,
+ * matching how addresses are stored and routed.
+ */
+export const CUSTOM_NAME_PATTERN = /^(?!.*\.\.)[a-z0-9](?:[a-z0-9._%+-]{0,28}[a-z0-9])?$/;
 
 export function isValidCustomName(name: string): boolean {
-  return CUSTOM_NAME_PATTERN.test(name);
+  return CUSTOM_NAME_PATTERN.test(name.trim().toLowerCase());
 }
 
 /**

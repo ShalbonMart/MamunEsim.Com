@@ -560,7 +560,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
     const name = localPart.trim().toLowerCase();
     const d = domain.trim().toLowerCase();
     if (!isValidCustomName(name) || !isTempmailDomain(d)) {
-      showToast("4–30 characters · lowercase letters and numbers only");
+      showToast("Use 1–30 letters, numbers or dots");
       return;
     }
     setState((s) => (s ? { ...s, localPart: name, domain: d } : s));
@@ -578,7 +578,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   const applyChangeAddress = () => {
     const name = customName.trim().toLowerCase();
     if (!isValidCustomName(name)) {
-      showToast("4–30 characters · lowercase letters and numbers only");
+      showToast("Use 1–30 letters, numbers or dots");
       return;
     }
     const d = changeDomainSel.trim().toLowerCase();
@@ -604,7 +604,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
       return true;
     }
     if (!isValidCustomName(typed)) {
-      showToast("Enter the name part only · 4–30 lowercase letters/numbers");
+      showToast("Enter the name part only · letters, numbers and dots");
       return false;
     }
     setOpenName("");
@@ -1115,14 +1115,14 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                 </p>
                 <Input
                   value={customName}
-                  onChange={(e) => setCustomName(e.target.value.toLowerCase())}
+                  onChange={(e) => setCustomName(e.target.value)}
                   placeholder="yourname"
                   className="mt-2"
                   fullWidth
                   aria-label="Username"
                 />
                 <p className={cn("mt-2 text-xs", customName && !isValidCustomName(customName) ? "text-red-500" : "text-muted-foreground")}>
-                  4–30 characters · lowercase letters and numbers only
+                  1–30 characters · letters, numbers and dots — any case works
                 </p>
 
                 <div className="mt-4 space-y-2">
@@ -1156,7 +1156,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                     YOUR EMAIL ADDRESS
                   </p>
                   <p className="mt-1.5 break-all text-base font-extrabold text-neutral-900 dark:text-white sm:text-lg">
-                    {customName}@{changeDomainSel}
+                    {customName.trim().toLowerCase()}@{changeDomainSel}
                   </p>
                 </div>
               </Modal.Body>
@@ -1187,7 +1187,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
             <Modal.Dialog className="sm:max-w-[520px]">
               <Modal.CloseTrigger />
               <Modal.Header>
-                <div className="flex items-center gap-3">
+                <div className="flex w-full flex-col items-center gap-2 text-center">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
                     <History className="h-5 w-5" />
                   </span>
@@ -1201,14 +1201,14 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
 
                 {/* Open an inbox you remember by name (moved here from the
                     old below-card block so nothing is lost). */}
-                <p className="mt-5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <p className="mt-5 text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   OPEN AN INBOX BY NAME
                 </p>
                 <div className="mt-2 flex items-center gap-2">
                   <div className="relative min-w-0 flex-1">
                     <Input
                       value={openName}
-                      onChange={(e) => setOpenName(e.target.value.toLowerCase())}
+                      onChange={(e) => setOpenName(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && openExistingInbox()) setPrevOpen(false);
                       }}
@@ -1242,15 +1242,15 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                         <div
                           key={r.address}
                           className={cn(
-                            "flex items-center gap-3 rounded-2xl border p-3.5",
+                            "flex items-center gap-3 rounded-2xl border p-3.5 shadow-sm",
                             isCurrent
                               ? "border-primary/60 bg-primary/10"
-                              : "border-border bg-secondary/40",
+                              : "border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900",
                           )}
                         >
                           <div className="min-w-0 flex-1">
                             <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                              <span className="break-all text-sm font-bold">{r.address}</span>
+                              <span className="break-all text-sm font-bold text-zinc-900 dark:text-white">{r.address}</span>
                               {isCurrent && (
                                 <span className="rounded-full bg-gradient-to-r from-fuchsia-600 to-pink-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
                                   ACTIVE
@@ -1310,7 +1310,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
       <Drawer isOpen={settingsOpen} onOpenChange={setSettingsOpen}>
         <Drawer.Backdrop>
           <Drawer.Content placement="right">
-            <Drawer.Dialog className="flex h-full max-w-[100vw] flex-col">
+            <Drawer.Dialog className="flex h-full max-w-[100vw] flex-col border-l border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
               <Drawer.CloseTrigger />
               <Drawer.Header>
                 <Drawer.Heading>Settings</Drawer.Heading>

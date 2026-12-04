@@ -165,7 +165,7 @@ export function Header() {
       <Drawer isOpen={menuOpen} onOpenChange={setMenuOpen}>
         <Drawer.Backdrop>
           <Drawer.Content placement="left">
-            <Drawer.Dialog className="flex h-full max-w-[100vw] flex-col">
+            <Drawer.Dialog className="flex h-full max-w-[100vw] flex-col border-r border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
               <Drawer.CloseTrigger />
               <Drawer.Header>
                 <Logo />

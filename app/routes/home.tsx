@@ -1,7 +1,8 @@
 import { motion } from "motion/react";
 import {
-  CheckCircle2, Clock, Eye, Flame, Headset, Lock, Mail, Search, ShieldCheck,
-  ShoppingCart, Star, Zap,
+  CheckCircle2, Clock, Database, Eye, Flame, Globe, Headset, KeyRound, Lock,
+  Mail, Network, Plus, Search, ShieldCheck, ShoppingCart, Smartphone, Star,
+  Zap, type LucideIcon,
 } from "lucide-react";
 import * as React from "react";
 import { Link } from "react-router";
@@ -78,6 +79,9 @@ function QuickViewModal({
                   <Modal.Heading>{product.name}</Modal.Heading>
                 </Modal.Header>
                 <Modal.Body>
+                  <div className="relative mb-4 overflow-hidden rounded-2xl">
+                    <ProductVisual product={product} height="h-28" />
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Chip size="sm" variant="soft">
                       <Chip.Label>{product.category}</Chip.Label>
@@ -133,9 +137,58 @@ function QuickViewModal({
   );
 }
 
+/* ── Premium product card (ShalbonMart Laravel style) ──────────────────
+ * Gradient visual header per category with a frosted icon tile, badges,
+ * quick-view button, category line, star rating, price + round add
+ * button, and a full-width WhatsApp order button. */
+const CATEGORY_VISUALS: Record<Category, { gradient: string; Icon: LucideIcon }> = {
+  "eSIM": { gradient: "from-fuchsia-500 via-purple-500 to-violet-600", Icon: Smartphone },
+  "Paid Services": { gradient: "from-amber-500 to-orange-600", Icon: Zap },
+  "9Proxy": { gradient: "from-sky-500 to-blue-600", Icon: Globe },
+  "Data Proxy": { gradient: "from-teal-500 to-cyan-600", Icon: Database },
+  "HTTP IP": { gradient: "from-indigo-500 to-violet-600", Icon: Network },
+  "Special Access": { gradient: "from-rose-500 to-pink-600", Icon: KeyRound },
+  "VPN": { gradient: "from-emerald-500 to-teal-600", Icon: ShieldCheck },
+};
+
+function ProductVisual({ product, height = "h-40" }: { product: Product; height?: string }) {
+  const { gradient, Icon } = CATEGORY_VISUALS[product.category];
+  return (
+    <div className={`relative flex ${height} items-center justify-center overflow-hidden bg-gradient-to-br ${gradient}`}>
+      <span className="absolute -left-8 -top-10 h-32 w-32 rounded-full bg-white/10 blur-xl" />
+      <span className="absolute -bottom-12 -right-6 h-36 w-36 rounded-full bg-black/10 blur-xl" />
+      <Icon className="absolute -bottom-4 -right-3 h-24 w-24 rotate-12 text-white/15" />
+      <span className="relative flex h-16 w-16 items-center justify-center rounded-[1.25rem] bg-white/20 text-white shadow-lg ring-1 ring-white/30 backdrop-blur-sm transition duration-500 group-hover:scale-110">
+        <Icon className="h-8 w-8" />
+      </span>
+    </div>
+  );
+}
+
+/** Deterministic display rating from the product id (like the Laravel
+ * storefront cards) so every card shows a stable, plausible rating. */
+function pseudoRating(id: string): { rating: number; reviews: number } {
+  const n = [...id].reduce((a, c) => a + c.charCodeAt(0), 0);
+  return { rating: 4.5 + (n % 5) / 10, reviews: 18 + ((n * 37) % 220) };
+}
+
+function Stars({ value }: { value: number }) {
+  return (
+    <span className="flex items-center gap-0.5" aria-label={`Rated ${value.toFixed(1)} out of 5`}>
+      {[1, 2, 3, 4, 5].map((i) => (
+        <Star
+          key={i}
+          className={i <= Math.round(value) ? "h-3.5 w-3.5 fill-amber-400 text-amber-400" : "h-3.5 w-3.5 text-zinc-300 dark:text-zinc-600"}
+        />
+      ))}
+    </span>
+  );
+}
+
 export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
   const { add, setOpen } = useCart();
   const quickView = useQuickView();
+  const { rating, reviews } = pseudoRating(product.id);
   const orderLink = whatsappOrderLink([
     `• ${product.name} × 1 — ${formatBDT(product.price)}`,
     `Total: ${formatBDT(product.price)}`,
@@ -148,62 +201,67 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
       transition={{ duration: 0.35, delay: Math.min(index * 0.04, 0.3) }}
       className="h-full"
     >
-      <Card className="group flex h-full flex-col overflow-hidden transition-all hover:-translate-y-1 hover:border-primary/50 hover:shadow-xl hover:shadow-primary/10">
-        <Card.Content className="flex flex-1 flex-col p-3.5 sm:p-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Chip size="sm" variant="soft">
-              <Chip.Label>{product.category}</Chip.Label>
-            </Chip>
+      <Card className="group flex h-full flex-col overflow-hidden p-0 transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-primary/15">
+        <div className="relative">
+          <ProductVisual product={product} />
+          <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5">
             {product.bestSeller && (
-              <Chip size="sm" variant="soft" color="warning">
-                <Star className="h-3 w-3" />
-                <Chip.Label>Best Seller</Chip.Label>
-              </Chip>
+              <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-zinc-900 shadow">
+                Best Seller
+              </span>
             )}
             {product.flashDeal && (
-              <Chip size="sm" variant="soft" color="accent">
-                <Flame className="h-3 w-3" />
-                <Chip.Label>Flash Deal</Chip.Label>
-              </Chip>
+              <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white shadow">
+                Flash Deal
+              </span>
             )}
           </div>
-          <h3 className="mt-2.5 text-sm font-bold leading-snug sm:mt-3 sm:text-base">{product.name}</h3>
-          <p className="mt-1 text-xs text-muted-foreground sm:text-sm">{product.detail}</p>
-          <p className="mt-3 text-xl font-extrabold text-primary sm:mt-4 sm:text-2xl">
-            {formatBDT(product.price)}
-          </p>
-          {/* Stacked actions: Add-to-Cart + Quick-view row, then a full-width
-              Order button — stays tappable in the 2-column phone grid. */}
-          <div className="mt-auto flex flex-col gap-2 pt-3">
-            <div className="flex gap-2">
-              <Button
-                className="min-w-0 flex-1 px-2"
-                onPress={() => {
-                  add(product);
-                  setOpen(true);
-                }}
-              >
-                <ShoppingCart className="h-4 w-4 shrink-0" /> Add to Cart
-              </Button>
-              <Button
-                isIconOnly
-                variant="outline"
-                className="shrink-0"
-                aria-label={`Quick view ${product.name}`}
-                onPress={() => quickView.open(product)}
-              >
-                <Eye className="h-4 w-4" />
-              </Button>
-            </div>
-            <Button
-              fullWidth
-              aria-label={`Order ${product.name} on WhatsApp`}
-              className="bg-[#22c55e] font-semibold text-white hover:bg-[#1eb856]"
-              onPress={() => window.open(orderLink, "_blank", "noreferrer")}
+          <button
+            type="button"
+            aria-label={`Quick view ${product.name}`}
+            onClick={() => quickView.open(product)}
+            className="absolute right-3 top-3 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/90 text-zinc-600 shadow transition hover:scale-110"
+          >
+            <Eye className="h-4 w-4" />
+          </button>
+          <span className="absolute bottom-3 right-3 rounded-full bg-white/85 px-2 py-0.5 text-[10px] font-bold text-zinc-800 backdrop-blur">
+            {product.category}
+          </span>
+        </div>
+        <Card.Content className="flex flex-1 flex-col gap-1.5 p-4">
+          <small className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            {product.category}
+          </small>
+          <h3 className="line-clamp-2 min-h-10 text-sm font-semibold leading-snug">{product.name}</h3>
+          <span className="flex items-center gap-1.5">
+            <Stars value={rating} />
+            <small className="text-xs text-muted-foreground">
+              {rating.toFixed(1)} ({reviews})
+            </small>
+          </span>
+          <p className="truncate text-xs text-muted-foreground">{product.detail}</p>
+          <div className="mt-auto flex items-end justify-between gap-2 pt-2.5">
+            <b className="text-lg font-extrabold leading-none">{formatBDT(product.price)}</b>
+            <button
+              type="button"
+              aria-label={`Add ${product.name} to cart`}
+              onClick={() => {
+                add(product);
+                setOpen(true);
+              }}
+              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-gradient-to-r from-fuchsia-600 to-pink-600 text-white shadow-md shadow-fuchsia-600/30 transition hover:scale-105 active:scale-95"
             >
-              Order on WhatsApp
-            </Button>
+              <Plus className="h-5 w-5" />
+            </button>
           </div>
+          <Button
+            fullWidth
+            aria-label={`Order ${product.name} on WhatsApp`}
+            className="mt-3 bg-[#22c55e] font-semibold text-white shadow-md shadow-green-500/25 hover:bg-[#1eb856]"
+            onPress={() => window.open(orderLink, "_blank", "noreferrer")}
+          >
+            Order on WhatsApp
+          </Button>
         </Card.Content>
       </Card>
     </motion.div>
