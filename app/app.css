@@ -1,0 +1,124 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+
+/* Site design tokens (Tailwind v4 utilities: bg-background, text-primary, …).
+   HeroUI v3 is the main component library — its semantic variables
+   (--accent, --surface, --overlay, --field-*, …) are mapped onto the same
+   MamunEsim magenta palette below, so HeroUI components and the custom
+   layout share one theme. Dark is the default theme. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+  --font-sans: "Inter", ui-sans-system, system-ui, sans-serif;
+}
+
+/* Dark premium theme (default) — MamunEsim magenta branding */
+:root,
+:root.dark {
+  --background: #0a0a12;
+  --foreground: #f8f7fb;
+  --card: #12121e;
+  --card-foreground: #f8f7fb;
+  --primary: #e20074; /* T-Mobile style magenta */
+  --primary-foreground: #ffffff;
+  --secondary: #1e1e30;
+  --secondary-foreground: #f8f7fb;
+  --muted: #1a1a2a;
+  --muted-foreground: #a1a1b5;
+  --border: #262640;
+  --ring: #e20074;
+
+  /* HeroUI v3 semantic variables → same palette */
+  --accent: #e20074;
+  --accent-foreground: #ffffff;
+  --accent-hover: #c90068;
+  --accent-soft: rgb(226 0 116 / 0.16);
+  --accent-soft-foreground: #ff5da8;
+  --surface: #12121e;
+  --surface-foreground: #f8f7fb;
+  --surface-secondary: #171728;
+  --surface-secondary-foreground: #f8f7fb;
+  --surface-tertiary: #1e1e30;
+  --surface-tertiary-foreground: #f8f7fb;
+  --surface-hover: #1a1a2c;
+  --overlay: #141424;
+  --overlay-foreground: #f8f7fb;
+  --field-background: #1a1a2a;
+  --field-foreground: #f8f7fb;
+  --field-placeholder: #a1a1b5;
+  --field-border: #262640;
+  --field-border-hover: #3a3a5c;
+  --field-border-focus: #e20074;
+  --default: #1e1e30;
+  --default-foreground: #f8f7fb;
+  --default-hover: #262640;
+  --separator: #262640;
+  --focus: #e20074;
+  color-scheme: dark;
+}
+
+/* Light theme */
+:root.light {
+  --background: #faf8fc;
+  --foreground: #17101d;
+  --card: #ffffff;
+  --card-foreground: #17101d;
+  --primary: #c90068;
+  --primary-foreground: #ffffff;
+  --secondary: #f1eaf5;
+  --secondary-foreground: #17101d;
+  --muted: #f4eff8;
+  --muted-foreground: #5f5870;
+  --border: #e4d9ec;
+  --ring: #c90068;
+
+  /* HeroUI v3 semantic variables → same palette */
+  --accent: #c90068;
+  --accent-foreground: #ffffff;
+  --accent-hover: #ad005a;
+  --accent-soft: rgb(201 0 104 / 0.12);
+  --accent-soft-foreground: #c90068;
+  --surface: #ffffff;
+  --surface-foreground: #17101d;
+  --surface-secondary: #f7f2fa;
+  --surface-secondary-foreground: #17101d;
+  --surface-tertiary: #f1eaf5;
+  --surface-tertiary-foreground: #17101d;
+  --surface-hover: #f4eff8;
+  --overlay: #ffffff;
+  --overlay-foreground: #17101d;
+  --field-background: #ffffff;
+  --field-foreground: #17101d;
+  --field-placeholder: #5f5870;
+  --field-border: #e4d9ec;
+  --field-border-hover: #d3bfdf;
+  --field-border-focus: #c90068;
+  --default: #f1eaf5;
+  --default-foreground: #17101d;
+  --default-hover: #e9ddf2;
+  --separator: #e4d9ec;
+  --focus: #c90068;
+  color-scheme: light;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}

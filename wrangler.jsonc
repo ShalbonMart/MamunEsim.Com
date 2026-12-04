@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mamunesim-web",
+  "main": "./workers/app.ts",
+  "compatibility_date": "2025-07-08",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  }
+  // Custom domain mamunesim.com is connected in the Cloudflare dashboard:
+  // Workers & Pages -> mamunesim-web -> Settings -> Domains & Routes -> Add custom domain.
+}
