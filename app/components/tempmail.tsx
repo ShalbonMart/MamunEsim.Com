@@ -19,6 +19,41 @@ import { cn } from "~/lib/utils";
 
 const STORAGE_KEY = "mamunesim-tempmail";
 
+const readIdsKey = (addr: string) => `mamunesim-tempmail-read:${addr}`;
+
+function loadReadIds(addr: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(readIdsKey(addr));
+    if (raw) return new Set(JSON.parse(raw) as string[]);
+  } catch { /* ignore */ }
+  return new Set();
+}
+
+function saveReadIds(addr: string, ids: Set<string>) {
+  try {
+    localStorage.setItem(readIdsKey(addr), JSON.stringify([...ids].slice(-200)));
+  } catch { /* ignore */ }
+}
+
+/** Short beep for the "sound on new mail" setting (WebAudio, no asset). */
+function playMailBeep() {
+  try {
+    const Ctx = window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.4);
+    osc.onended = () => void ctx.close();
+  } catch { /* ignore */ }
+}
+
 interface StoredInbox {
   token: string;
   localPart: string;
@@ -57,7 +92,15 @@ export function TempMailApp({ routeToken }: { routeToken?: string }) {
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [customName, setCustomName] = React.useState("");
   const [qrDataUrl, setQrDataUrl] = React.useState<string | null>(null);
+  const [selectedLoading, setSelectedLoading] = React.useState(false);
   const toastTimer = React.useRef<number | undefined>(undefined);
+  // Read state survives the 5s polling: ids the user has opened, per address.
+  const readIdsRef = React.useRef<Set<string>>(new Set());
+  // For new-mail sound/notification: ids seen so far + first-load flag.
+  const knownIdsRef = React.useRef<Set<string>>(new Set());
+  const firstFetchRef = React.useRef(true);
+  const settingsRef = React.useRef<TempMailSettings>(DEFAULT_SETTINGS);
+  settingsRef.current = state?.settings ?? DEFAULT_SETTINGS;
 
   const showToast = React.useCallback((msg: string) => {
     setToast(msg);
@@ -79,21 +122,84 @@ export function TempMailApp({ routeToken }: { routeToken?: string }) {
 
   const address = state ? addressFor(state.localPart) : "";
 
+  // Load this address's read-ids whenever the address changes.
+  React.useEffect(() => {
+    if (!address) return;
+    readIdsRef.current = loadReadIds(address);
+    knownIdsRef.current = new Set();
+    firstFetchRef.current = true;
+    setSelected(null);
+  }, [address]);
+
   const refresh = React.useCallback(async () => {
     if (!state) return;
+    const addr = addressFor(state.localPart);
     try {
       const res = await fetch(
-        `/api/tempmail/inbox?address=${encodeURIComponent(addressFor(state.localPart))}`,
+        `/api/tempmail/inbox?address=${encodeURIComponent(addr)}`,
       );
       if (res.ok) {
         const data = (await res.json()) as { messages: TempMessage[] };
-        setMessages(Array.isArray(data.messages) ? data.messages : []);
+        const list = Array.isArray(data.messages) ? data.messages : [];
+        // Detect genuinely new mail (not the first load) for sound/notify.
+        const fresh = list.filter((m) => !knownIdsRef.current.has(m.id));
+        if (!firstFetchRef.current && fresh.length > 0) {
+          if (settingsRef.current.sound) playMailBeep();
+          if (
+            settingsRef.current.notifications &&
+            "Notification" in window &&
+            Notification.permission === "granted"
+          ) {
+            try {
+              new Notification(`New mail for ${addr}`, {
+                body: `${fresh[0].from} — ${fresh[0].subject}`,
+              });
+            } catch { /* ignore */ }
+          }
+        }
+        knownIdsRef.current = new Set(list.map((m) => m.id));
+        firstFetchRef.current = false;
+        // Merge server list with local read state (polling must not
+        // resurrect opened mail as unread).
+        setMessages(
+          list.map((m) => ({ ...m, read: m.read || readIdsRef.current.has(m.id) })),
+        );
       }
     } catch {
-      // Backend not connected yet — inbox simply stays empty.
+      // API unreachable — keep showing what we have, just update the time.
     }
     setUpdatedAt(new Date());
   }, [state]);
+
+  /** Fetch the full body of one message and open it in the reader pane. */
+  const openMessage = React.useCallback(
+    async (m: TempMessage) => {
+      if (!state) return;
+      // Apply read state first (respecting the mark-as-read setting).
+      if (settingsRef.current.markAsRead) {
+        readIdsRef.current.add(m.id);
+        saveReadIds(addressFor(state.localPart), readIdsRef.current);
+        setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, read: true } : x)));
+      }
+      setSelected(m);
+      setSelectedLoading(true);
+      try {
+        const res = await fetch(
+          `/api/tempmail/inbox?address=${encodeURIComponent(addressFor(state.localPart))}&id=${encodeURIComponent(m.id)}`,
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { message: TempMessage | null };
+          if (data.message) {
+            setSelected({ ...data.message, read: settingsRef.current.markAsRead || m.read });
+          }
+        }
+      } catch {
+        // Keep the summary view if the full fetch fails.
+      }
+      setSelectedLoading(false);
+    },
+    [state],
+  );
 
   React.useEffect(() => {
     if (!state) return;
@@ -268,19 +374,30 @@ export function TempMailApp({ routeToken }: { routeToken?: string }) {
                           "w-full px-5 py-3.5 text-left transition-colors hover:bg-secondary cursor-pointer",
                           selected?.id === m.id && "bg-secondary",
                         )}
-                        onClick={() => {
-                          setSelected(m);
-                          if (settings.markAsRead)
-                            setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, read: true } : x)));
-                        }}
+                        onClick={() => void openMessage(m)}
                       >
-                        <p className={cn("text-sm", !m.read && "font-bold")}>{m.from}</p>
-                        <p className={cn("truncate text-sm", !m.read ? "font-semibold" : "text-muted-foreground")}>
-                          {m.subject}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {new Date(m.receivedAt).toLocaleString()}
-                        </p>
+                        <div className="flex items-start gap-3">
+                          {settings.avatars && (
+                            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-bold text-primary">
+                              {(m.from.trim()[0] ?? "?").toUpperCase()}
+                            </span>
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className={cn("flex items-center gap-2 text-sm", !m.read && "font-bold")}>
+                              <span className="truncate">{m.from}</span>
+                              {!m.read && <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />}
+                            </span>
+                            <span className={cn("block truncate text-sm", !m.read ? "font-semibold" : "text-muted-foreground")}>
+                              {m.subject}
+                            </span>
+                            {m.snippet && (
+                              <span className="block truncate text-xs text-muted-foreground">{m.snippet}</span>
+                            )}
+                            <span className="block text-xs text-muted-foreground">
+                              {new Date(m.receivedAt).toLocaleString()}
+                            </span>
+                          </span>
+                        </div>
                       </button>
                     </li>
                   ))}
@@ -295,7 +412,20 @@ export function TempMailApp({ routeToken }: { routeToken?: string }) {
                   <p className="mt-1 text-sm text-muted-foreground">
                     {selected.from} · {new Date(selected.receivedAt).toLocaleString()}
                   </p>
-                  <div className="mt-4 whitespace-pre-wrap text-sm leading-relaxed">{selected.body}</div>
+                  {selectedLoading ? (
+                    <p className="mt-4 text-sm text-muted-foreground">Loading message…</p>
+                  ) : selected.html ? (
+                    <iframe
+                      title={selected.subject}
+                      sandbox=""
+                      srcDoc={selected.html}
+                      className="mt-4 h-96 w-full rounded-xl border border-border bg-white"
+                    />
+                  ) : (
+                    <div className="mt-4 whitespace-pre-wrap text-sm leading-relaxed">
+                      {selected.body || selected.snippet}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="flex h-full flex-col items-center justify-center gap-3 px-6 py-12 text-center text-muted-foreground">
@@ -477,7 +607,12 @@ export function TempMailApp({ routeToken }: { routeToken?: string }) {
                     </div>
                     <Switch
                       isSelected={settings[row.key]}
-                      onChange={(v) => setSetting(row.key, v)}
+                      onChange={(v) => {
+                        setSetting(row.key, v);
+                        if (row.key === "notifications" && v && "Notification" in window) {
+                          void Notification.requestPermission().catch(() => undefined);
+                        }
+                      }}
                       aria-label={row.label}
                     >
                       <Switch.Control>

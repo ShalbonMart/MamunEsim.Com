@@ -4,10 +4,31 @@ export interface TempMessage {
   id: string;
   from: string;
   subject: string;
+  /** One-line preview shown in the message list (alias: snippet). */
   preview: string;
+  snippet: string;
+  /** Full plain-text body — only present on the single-message response. */
   body: string;
+  /** Full HTML body when the mail had one (render sandboxed, never raw). */
+  html?: string | null;
+  hasHtml?: boolean;
   receivedAt: string;
+  /** Same instant as receivedAt, in the API's `date` field naming. */
+  date: string;
   read: boolean;
+}
+
+/** A message as stored in Workers KV by the Email Worker handler. */
+export interface StoredMessage {
+  id: string;
+  from: string;
+  to: string;
+  subject: string;
+  /** ISO 8601 receive/send date. */
+  date: string;
+  text: string;
+  html: string | null;
+  snippet: string;
 }
 
 export interface InboxResponse {

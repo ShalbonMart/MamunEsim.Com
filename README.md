@@ -31,7 +31,8 @@ app/
   lib/products.ts           # all 29 products + prices + contact info (single source of truth)
   lib/tempmail.ts           # tempmail types/logic (address, token, settings)
   lib/cart.tsx              # cart state (React context + localStorage)
-workers/app.ts              # Cloudflare Worker entry (SSR request handler)
+workers/app.ts              # Cloudflare Worker entry (SSR fetch handler + email handler)
+workers/email.ts            # Email Routing handler: parse mail (postal-mime) -> store in MAIL_KV
 wrangler.jsonc              # Cloudflare config
 ```
 
@@ -95,14 +96,48 @@ npm run deploy
 - **Private link:** `/tempmail/i/<token>` — token tai ekmatro credential; link ta save kore rakhle pore oi inbox-ei fire asha jay. Address ar settings browser-er localStorage-e thake।
 - Inbox proti **5 second-e auto-refresh** kore `GET /api/tempmail/inbox?address=...` theke, manual **Refresh** button o ache, Settings panel-e 6 ta toggle (auto-refresh, sound, avatars, notifications, mark-as-read, show-deleted)।
 
-### ⚠️ Real email receive korte ja lagbe (ekhono baki)
+### Tempmail backend setup (real email receive korar jonno) ⚠️ MUST DO
 
-Ekhon `/api/tempmail/inbox` **empty inbox** return kore — fake mail dekhano hoy nai.
-Asol mail pawar jonno Cloudflare Email backend lagbe:
+Code ekhon **complete**: ei Worker-ei ekta `email()` handler ache (`workers/email.ts`) —
+Cloudflare Email Routing mail pathale seta `postal-mime` diye parse kore **Workers KV**-te
+store kore (`inbox:<address>` key, newest first, max 50 ta message/inbox), ar
+`/api/tempmail/inbox` shekhan thekei pore `/tempmail` page-e dekhay।
+**Kintu niche 3 ta manual step apnar nijer Cloudflare account-e kortei hobe** — egulo
+chara mail ashbe na, karon website-er code eka mail receive korte pare na:
 
-1. **Cloudflare Dashboard → mamunesim.com → Email → Email Routing** enable korun, catch-all rule diye mail ekta **Email Worker**-e pathan।
-2. Email Worker-er `email()` handler-e message parse kore (e.g. `postal-mime`) recipient address onujayi **KV ba D1**-te store korun।
-3. Sei KV/D1 binding `wrangler.jsonc`-te ei Worker-e add kore `app/routes/api.tempmail.inbox.ts`-er loader-e read korun — file-er bhetore TODO comment-e step-by-step likha ache।
+**Step A — KV namespace banan + id boshan**
+```bash
+npx wrangler kv namespace create MAIL_KV
+```
+Output-e ekta `id` paben. `wrangler.jsonc`-te `kv_namespaces` → `MAIL_KV`-er
+`id`-te thaka `PLACEHOLDER_REPLACE_WITH_YOUR_MAIL_KV_ID` muche **sei real id** boshan।
+
+**Step B — Redeploy korun**
+```bash
+npm run deploy
+```
+(Ba GitHub-e push korun — Cloudflare auto deploy kore dibe।)
+
+**Step C — Email Routing on korun (Dashboard)**
+1. Cloudflare Dashboard → **mamunesim.com** → **Email → Email Routing** → **Get started / Enable**।
+   Enable korlei Cloudflare auto MX record bosiye dibe:
+   `route1.mx.cloudflare.net`, `route2.mx.cloudflare.net`, `route3.mx.cloudflare.net` —
+   **ei MX record chara kono mail-i domain-e ashbe na**।
+2. Email Routing → **Routing rules** → **Catch-all address** → **Edit** →
+   Action: **Send to a Worker** → Worker: **mamunesim-web** → **Save** + catch-all **on** korun।
+   (Catch-all na thakle sudhu age theke banano specific address-er mail ashbe,
+   random tempmail address-er mail ashbe na।)
+
+**Step D — Test korun**
+1. Nijer personal mail (Gmail etc.) theke `/tempmail` page-e dekhano `@mamunesim.com`
+   address-e ekta mail pathan।
+2. 10–30 second opekkha kore `/tempmail` page-e **Refresh** din — mail inbox-e chole ashar kotha।
+
+> ⚠️ **Warning:** Email Routing enable na thakle, MX record na thakle, ba catch-all rule
+> "Send to a Worker" na hole — **mail kokhonoi ashbe na**, website jotoi thik thakuk।
+> Problem hole age Dashboard → Email Routing → **Activity log** check korun: mail
+> okhane ashle bujhben routing kaj kore, er por Worker-er Logs (Workers & Pages →
+> mamunesim-web → Logs) dekhun `[tempmail]` log ashe kina।
 
 ## Order System
 

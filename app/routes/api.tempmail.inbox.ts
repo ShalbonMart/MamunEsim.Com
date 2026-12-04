@@ -1,39 +1,85 @@
 import type { Route } from "./+types/api.tempmail.inbox";
-import type { InboxResponse } from "~/lib/tempmail";
+import { workerEnvContext } from "~/lib/cloudflare-env";
+import { normalizeAddress, readInbox } from "~/lib/mail-store";
+import type { InboxResponse, StoredMessage, TempMessage } from "~/lib/tempmail";
 
 /**
  * GET /api/tempmail/inbox?address=<local>@mamunesim.com
+ *   → { address, messages: [{ id, from, subject, date, snippet, … }], updatedAt }
  *
- * Returns the inbox for a temporary address as JSON.
+ * GET /api/tempmail/inbox?address=…&id=<message id>
+ *   → { address, message: { …, body (full text), html }, updatedAt }
  *
- * ── CURRENT STATE ────────────────────────────────────────────────────────
- * No mail backend is connected yet, so this always returns an EMPTY inbox.
- * We deliberately do NOT fake incoming messages.
+ * Messages are written by the Cloudflare Email Worker handler
+ * (workers/email.ts) into the MAIL_KV namespace under `inbox:<address>`
+ * whenever Email Routing delivers mail for @mamunesim.com.
  *
- * ── TODO: real inbound mail via Cloudflare ───────────────────────────────
- * 1. Cloudflare Dashboard -> mamunesim.com -> Email -> Email Routing:
- *    enable it and add a catch-all rule that sends mail to an Email Worker.
- * 2. In that Email Worker (`email()` handler), parse the message
- *    (e.g. with `postal-mime`) and store it, keyed by recipient address:
- *      - KV:    key `inbox:<address>` -> JSON array of messages, or
- *      - D1:    an `messages` table (address, from, subject, body, received_at)
- * 3. Bind that same KV/D1 to THIS Worker in wrangler.jsonc
- *    (kv_namespaces / d1_databases) and read it here in the loader,
- *    returning the stored messages in the shape below.
- * 4. (Optional hardening) sign the /tempmail/i/:token private links and
- *    verify the token maps to the requested address before returning mail.
+ * If the MAIL_KV binding is missing (local dev before setup, or the
+ * namespace id was never pasted into wrangler.jsonc), this returns an
+ * EMPTY inbox — it never crashes and never fakes messages.
  */
-export async function loader({ request }: Route.LoaderArgs) {
+
+function toSummary(m: StoredMessage): TempMessage {
+  return {
+    id: m.id,
+    from: m.from,
+    subject: m.subject,
+    preview: m.snippet,
+    snippet: m.snippet,
+    body: "",
+    html: null,
+    hasHtml: Boolean(m.html),
+    receivedAt: m.date,
+    date: m.date,
+    read: false,
+  };
+}
+
+function toFull(m: StoredMessage): TempMessage {
+  return { ...toSummary(m), body: m.text, html: m.html };
+}
+
+const noStore = { headers: { "Cache-Control": "no-store" } };
+
+export async function loader({ request, context }: Route.LoaderArgs) {
   const url = new URL(request.url);
-  const address = url.searchParams.get("address") ?? "";
+  const address = normalizeAddress(url.searchParams.get("address"));
+  const updatedAt = new Date().toISOString();
+
+  if (!address) {
+    return Response.json(
+      { address: "", messages: [], updatedAt, error: "invalid address" },
+      { status: 400, ...noStore },
+    );
+  }
+
+  let messages: StoredMessage[] = [];
+  try {
+    const env = context.get(workerEnvContext);
+    if (env?.MAIL_KV) {
+      messages = await readInbox(env.MAIL_KV, address);
+    }
+  } catch {
+    // Binding/context unavailable — graceful empty inbox (local dev).
+    messages = [];
+  }
+
+  const id = url.searchParams.get("id");
+  if (id) {
+    const found = messages.find((m) => m.id === id);
+    if (!found) {
+      return Response.json(
+        { address, message: null, updatedAt, error: "message not found" },
+        { status: 404, ...noStore },
+      );
+    }
+    return Response.json({ address, message: toFull(found), updatedAt }, noStore);
+  }
 
   const body: InboxResponse = {
     address,
-    messages: [],
-    updatedAt: new Date().toISOString(),
+    messages: messages.map(toSummary),
+    updatedAt,
   };
-
-  return Response.json(body, {
-    headers: { "Cache-Control": "no-store" },
-  });
+  return Response.json(body, noStore);
 }

@@ -1,12 +1,23 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "mamunesim-web",
+  "name": "mamunesim-com",
   "main": "./workers/app.ts",
   "compatibility_date": "2025-07-08",
   "compatibility_flags": ["nodejs_compat"],
   "observability": {
     "enabled": true
-  }
-  // Custom domain mamunesim.com is connected in the Cloudflare dashboard:
-  // Workers & Pages -> mamunesim-web -> Settings -> Domains & Routes -> Add custom domain.
+  },
+  // ── Tempmail storage ──────────────────────────────────────────────────
+  // MAIL_KV holds incoming tempmail messages (key: inbox:<address>).
+  // Namespace created in the Cloudflare dashboard on 2026-12-04 (name: MAIL_KV).
+  "kv_namespaces": [
+    {
+      "binding": "MAIL_KV",
+      "id": "2c7e049fdfa548f0af79f8a27002ab40"
+    }
+  ]
+  // Custom domain mamunesim.com is connected in the Cloudflare dashboard
+  // to this Worker (mamunesim-com).
+  // Email Routing for @mamunesim.com is dashboard-only:
+  // mamunesim.com -> Email -> Email Routing -> catch-all -> Send to a Worker -> mamunesim-com.
 }
