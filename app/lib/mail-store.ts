@@ -76,6 +76,23 @@ export async function appendToInbox(
   return next;
 }
 
+/**
+ * Remove one message (by id) from an inbox and write the list back.
+ * Returns the updated list. A no-op (no KV write) when the id is absent.
+ */
+export async function deleteFromInbox(
+  kv: MailKVNamespace,
+  address: string,
+  id: string,
+): Promise<StoredMessage[]> {
+  const existing = await readInbox(kv, address);
+  const next = existing.filter((m) => m.id !== id);
+  if (next.length !== existing.length) {
+    await kv.put(inboxKey(address), JSON.stringify(next));
+  }
+  return next;
+}
+
 /** Strip HTML tags to a plain-text version (fallback when a mail is HTML-only). */
 export function stripHtml(html: string): string {
   return html

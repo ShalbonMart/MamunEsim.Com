@@ -3,13 +3,12 @@ import {
   Accordion, Button, Card, Chip, Drawer, Input, ListBox, Modal, Select, Switch,
 } from "@heroui/react";
 import {
-  ArrowLeft, Ban, Check, Copy, Download, EyeOff, History,
-  Link2, Mail, Pencil, RefreshCw, Save, Settings as SettingsIcon,
-  ShieldCheck, Shuffle, Timer, X,
+  Ban, Check, ChevronLeft, Copy, EyeOff, History,
+  Mail, Pencil, Save,
+  ShieldCheck, Shuffle, Timer, Trash2, X,
 } from "lucide-react";
-import QRCode from "qrcode";
 import * as React from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { formatBDT, PRODUCTS } from "~/lib/products";
 import {
   DEFAULT_SETTINGS, TEMPMAIL_DOMAINS, addressFor, generateLocalPart,
@@ -222,15 +221,16 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   const [toast, setToast] = React.useState<string | null>(null);
   const [changeOpen, setChangeOpen] = React.useState(false);
   const [prevOpen, setPrevOpen] = React.useState(false);
-  const [qrOpen, setQrOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [customName, setCustomName] = React.useState("");
   // Domain picked inside the Change dialog — applied together with the
   // username only when "Change address" is pressed.
   const [changeDomainSel, setChangeDomainSel] = React.useState(TEMPMAIL_DOMAINS[0]);
-  const [qrDataUrl, setQrDataUrl] = React.useState<string | null>(null);
-  const [saveLinkUrl, setSaveLinkUrl] = React.useState("");
   const [selectedLoading, setSelectedLoading] = React.useState(false);
+  // Save button feedback ("Link copied") and reader delete state.
+  const [linkCopied, setLinkCopied] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+  const location = useLocation();
   const toastTimer = React.useRef<number | undefined>(undefined);
   // Read state survives the 5s polling: ids the user has opened, per address.
   const readIdsRef = React.useRef<Set<string>>(new Set());
@@ -252,6 +252,23 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   React.useEffect(() => {
     setState(loadStored(routeName));
   }, [routeName]);
+
+  // The site header menu links to /tempmail?settings=open — open the
+  // Settings drawer once, then clean the param from the URL so a manual
+  // reload doesn't reopen it. Runs again if the param reappears (e.g.
+  // the menu is tapped while already on this page).
+  React.useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get("settings") !== "open") return;
+    setSettingsOpen(true);
+    params.delete("settings");
+    const qs = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`,
+    );
+  }, [location.search, location.pathname, location.hash]);
 
   React.useEffect(() => {
     if (!state) return;
@@ -349,6 +366,35 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
     [state],
   );
 
+  /**
+   * Delete the currently open message — server-side via the inbox API
+   * (DELETE), so it stays gone on the next poll too. Returns to the list.
+   */
+  const deleteMessage = React.useCallback(async () => {
+    if (!state || !selected || deleting) return;
+    const addr = addressFor(state.localPart, state.domain);
+    const id = selected.id;
+    setDeleting(true);
+    try {
+      const res = await fetch(
+        `/api/tempmail/inbox?address=${encodeURIComponent(addr)}&id=${encodeURIComponent(id)}`,
+        { method: "DELETE" },
+      );
+      if (!res.ok) throw new Error("delete failed");
+      // Drop it locally right away (list + read/seen tracking), then let
+      // the next poll confirm the server state.
+      setMessages((prev) => prev.filter((m) => m.id !== id));
+      knownIdsRef.current.delete(id);
+      if (readIdsRef.current.delete(id)) saveReadIds(addr, readIdsRef.current);
+      setSelected(null);
+      showToast("Message deleted");
+      void refresh();
+    } catch {
+      showToast("Could not delete the message");
+    }
+    setDeleting(false);
+  }, [state, selected, deleting, refresh, showToast]);
+
   React.useEffect(() => {
     if (!state) return;
     void refresh();
@@ -360,14 +406,6 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
     const id = setInterval(() => void refresh(), 5000);
     return () => clearInterval(id);
   }, [state?.settings.autoRefresh, refresh]);
-
-  // QR code for the address
-  React.useEffect(() => {
-    if (!qrOpen || !address) return;
-    QRCode.toDataURL(address, { width: 260, margin: 2 })
-      .then(setQrDataUrl)
-      .catch(() => setQrDataUrl(null));
-  }, [qrOpen, address]);
 
   if (!state) {
     return (
@@ -392,26 +430,24 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
     }
   };
 
-  const copyText = async (text: string, okMsg: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast(okMsg);
-    } catch {
-      showToast(text);
-    }
-  };
-
   const linkFor = (localPart: string, domain: string) =>
     `${window.location.origin}${privateLinkFor(localPart, domain)}`;
 
-  const saveLink = async () => {
-    // Address-based link: /tempmail/i/<name> on the primary domain, or
-    // /tempmail/i/<name>@<domain> on any other configured domain — opens
-    // this exact inbox on any browser/device, no local token involved.
-    await copyText(
-      linkFor(state.localPart, state.domain),
-      "Inbox saved · private link copied",
-    );
+  /**
+   * Save button = copy the private inbox link directly (no dialog, no
+   * QR). Address-based link: /tempmail/i/<name> on the primary domain, or
+   * /tempmail/i/<name>@<domain> on any other configured domain — opens
+   * this exact inbox on any browser/device, no local token involved.
+   */
+  const copyPrivateLink = async () => {
+    try {
+      await navigator.clipboard.writeText(linkFor(state.localPart, state.domain));
+      setLinkCopied(true);
+      showToast("Private link copied");
+      setTimeout(() => setLinkCopied(false), 2000);
+    } catch {
+      showToast("Copy failed — long-press to copy");
+    }
   };
 
   /** Switch the page to another inbox; its mail loads from the API. */
@@ -424,12 +460,6 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
     }
     setState((s) => (s ? { ...s, localPart: name, domain: d } : s));
     showToast(`Inbox opened · ${addressFor(name, d)}`);
-  };
-
-  /** Open the Save dialog: private link (address-based) + QR code. */
-  const openSave = () => {
-    setSaveLinkUrl(linkFor(state.localPart, state.domain));
-    setQrOpen(true);
   };
 
   /** Open the Change dialog pre-filled with the current username + domain. */
@@ -453,7 +483,8 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
     showToast(`Address changed to ${addressFor(name, d)}`);
   };
 
-  const openExistingInbox = () => {
+  /** Returns true when an inbox was actually opened (callers may close). */
+  const openExistingInbox = (): boolean => {
     const typed = openName.trim().toLowerCase();
     // Accept either a bare name (uses the currently selected domain) or a
     // full address on any configured domain.
@@ -461,23 +492,27 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
       const split = splitAddress(typed);
       if (!split) {
         showToast("Enter a valid name on a supported domain");
-        return;
+        return false;
       }
       setOpenName("");
       switchToInbox(split.localPart, split.domain);
-      return;
+      return true;
     }
     if (!isValidCustomName(typed)) {
       showToast("Enter the name part only · 4–30 lowercase letters/numbers");
-      return;
+      return false;
     }
     setOpenName("");
     switchToInbox(typed);
+    return true;
   };
 
   const crossSell = PRODUCTS.filter((p) =>
     ["tmobile-esim", "att-5g-physical", "wireless-esim"].includes(p.id),
   );
+
+  // Sender name/email split for the reader header (same parse as the list).
+  const selectedSender = selected ? parseSender(selected.from) : null;
 
   const SETTINGS_ROWS: { key: keyof TempMailSettings; label: string; hint: string }[] = [
     { key: "autoRefresh", label: "Auto-refresh", hint: "Check for new mail every 5 seconds" },
@@ -492,47 +527,19 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
     <div className="mx-auto w-full max-w-5xl px-3 py-4 sm:px-6 sm:py-6">
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
         {/* No page header — the page starts directly with the main card.
-            Only subtle utility icon buttons sit at the top-right. */}
-        <div className="mb-2 flex items-center justify-end gap-1">
-          <Button
-            isIconOnly
-            size="sm"
-            variant="ghost"
-            aria-label="Refresh inbox"
-            onPress={() => {
-              void refresh();
-              showToast("Inbox refreshed");
-            }}
-          >
-            <RefreshCw className="h-5 w-5" />
-          </Button>
-          <Button
-            isIconOnly
-            size="sm"
-            variant="ghost"
-            aria-label="Settings"
-            onPress={() => setSettingsOpen(true)}
-          >
-            <SettingsIcon className="h-5 w-5" />
-          </Button>
-        </div>
+            There is deliberately NO manual refresh button — the 5s
+            auto-refresh polling is the only refresh mechanism. Settings
+            is reached from the site header menu (?settings=open). */}
 
         {/* ONE UNIFIED CARD — address header, gradient action bar and the
             inbox below it, like the reference design. */}
         <Card className="overflow-hidden">
-          {/* Address header */}
-          <div className="relative px-4 pb-5 pt-6 sm:px-6">
-            <img
-              src="/logo.png"
-              alt="MamunEsim logo"
-              width={40}
-              height={40}
-              className="absolute right-4 top-4 h-10 w-10 rounded-full object-cover sm:right-5 sm:top-5"
-            />
+          {/* Address header — label + address, centered, no logo. */}
+          <div className="px-4 pb-5 pt-6 sm:px-6">
             <p className="text-center text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
               YOUR TEMPORARY EMAIL ADDRESS
             </p>
-            <p className="mt-2 break-all px-1 text-center text-lg font-extrabold leading-snug tracking-tight sm:px-10 sm:text-2xl">
+            <p className="mt-2 break-all px-1 text-center text-lg font-extrabold leading-snug tracking-tight sm:text-2xl">
               {address}
             </p>
           </div>
@@ -557,9 +564,10 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
             <button
               type="button"
               className="flex flex-1 cursor-pointer items-center justify-center gap-2 py-3 text-sm font-bold text-white transition-colors hover:bg-white/10 sm:text-base"
-              onClick={openSave}
+              onClick={() => void copyPrivateLink()}
             >
-              <Save className="h-4 w-4 sm:h-5 sm:w-5" /> Save
+              {linkCopied ? <Check className="h-4 w-4 sm:h-5 sm:w-5" /> : <Save className="h-4 w-4 sm:h-5 sm:w-5" />}
+              {linkCopied ? "Link copied" : "Save"}
             </button>
           </div>
 
@@ -577,6 +585,9 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                 <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   INBOX
                 </p>
+                {/* Passive status text only — NO manual refresh button.
+                    The 5s auto-refresh polling is the only refresh
+                    mechanism, exactly as the user asked. */}
                 <p className="text-right text-[11px] text-muted-foreground">
                   {messages.length} {messages.length === 1 ? "message" : "messages"}
                   {settings.autoRefresh ? " · Auto-refresh 5s" : ""}
@@ -586,12 +597,50 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                 </p>
               </div>
               {messages.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 px-5 py-8 text-center text-muted-foreground">
-                  <Mail className="h-8 w-8" />
-                  <p className="text-sm font-medium text-foreground">Waiting for your first email</p>
-                  <p className="text-xs leading-relaxed">
-                    Send a message to the address above — it appears here automatically.
-                    Auto-refreshes every 5s.
+                <div className="flex flex-col items-center gap-3 px-5 py-10 text-center text-muted-foreground">
+                  {/* Lively "waiting" animation: pulsing rings around a
+                      gently floating envelope — the inbox is continuously
+                      auto-checking (5s polling never stops while the page
+                      is open), so mail appears here on its own. */}
+                  <div className="relative flex h-20 w-20 items-center justify-center" aria-hidden>
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/15" />
+                    <span
+                      className="absolute inline-flex h-14 w-14 animate-ping rounded-full bg-primary/20"
+                      style={{ animationDelay: "0.45s" }}
+                    />
+                    <motion.span
+                      animate={{ y: [0, -6, 0] }}
+                      transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+                      className="relative flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-600 to-pink-600 text-white shadow-lg shadow-primary/30"
+                    >
+                      <Mail className="h-7 w-7" />
+                    </motion.span>
+                  </div>
+                  <p className="text-sm font-semibold text-foreground" role="status">
+                    Waiting for emails
+                    <span aria-hidden className="ml-0.5 inline-flex">
+                      {[0, 1, 2].map((i) => (
+                        <span
+                          key={i}
+                          className="animate-bounce"
+                          style={{ animationDelay: `${i * 0.18}s` }}
+                        >
+                          .
+                        </span>
+                      ))}
+                    </span>
+                  </p>
+                  <p className="max-w-64 text-xs leading-relaxed">
+                    Send a message to the address above — this inbox checks
+                    automatically every few seconds, and your mail will appear
+                    here on its own.
+                  </p>
+                  <p className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-500">
+                    <span className="relative flex h-2 w-2">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                    </span>
+                    Listening for new mail
                   </p>
                 </div>
               ) : (
@@ -645,33 +694,67 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                 </ul>
               )}
             </div>
-            {/* Reader — on mobile it only shows once a message is tapped. */}
+            {/* Reader — reference layout: back square · subject · delete
+                square on top, sender row under it, body below. On mobile
+                it replaces the list; on desktop it sits beside it. */}
             <div className={cn("min-h-48 sm:min-h-64", !selected && "hidden md:block")}>
               {selected ? (
                 <div className="p-4 sm:p-5">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="mb-3 md:hidden"
-                    onPress={() => setSelected(null)}
-                  >
-                    <ArrowLeft className="h-4 w-4" /> Back to inbox
-                  </Button>
-                  <h3 className="text-base font-bold sm:text-lg">{selected.subject}</h3>
-                  <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-                    {selected.from} · {new Date(selected.receivedAt).toLocaleString()}
-                  </p>
+                  {/* Top row — back / subject / delete */}
+                  <div className="flex items-start gap-3">
+                    <button
+                      type="button"
+                      aria-label="Back to inbox"
+                      onClick={() => setSelected(null)}
+                      className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background transition-colors hover:bg-secondary"
+                    >
+                      <ChevronLeft className="h-5 w-5" />
+                    </button>
+                    <h3 className="min-w-0 flex-1 pt-1.5 text-center text-base font-bold leading-snug sm:text-lg">
+                      {selected.subject}
+                    </h3>
+                    <button
+                      type="button"
+                      aria-label="Delete this message"
+                      disabled={deleting}
+                      onClick={() => void deleteMessage()}
+                      className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background transition-colors hover:bg-red-500/10 hover:text-red-500 disabled:cursor-wait disabled:opacity-50"
+                    >
+                      <Trash2 className="h-5 w-5" />
+                    </button>
+                  </div>
+
+                  {/* Sender row */}
+                  <div className="mt-4 flex items-center gap-3 border-b border-border pb-4">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-green-600 text-sm font-bold text-white shadow-sm">
+                      {senderInitials(selectedSender?.name ?? selected.from)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold">
+                        {selectedSender?.name ?? selected.from}
+                      </span>
+                      {selectedSender && selectedSender.email !== selectedSender.name && (
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {selectedSender.email}
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                      {formatRelativeTime(selected.receivedAt)}
+                    </span>
+                  </div>
+
                   {selectedLoading ? (
-                    <p className="mt-3 text-sm text-muted-foreground">Loading message…</p>
+                    <p className="mt-4 text-sm text-muted-foreground">Loading message…</p>
                   ) : selected.html ? (
                     <iframe
                       title={selected.subject}
                       sandbox=""
                       srcDoc={selected.html}
-                      className="mt-3 h-80 w-full rounded-xl border border-border bg-white sm:h-96"
+                      className="mt-4 h-80 w-full rounded-xl border border-border bg-white sm:h-96"
                     />
                   ) : (
-                    <div className="mt-3 whitespace-pre-wrap text-sm leading-relaxed">
+                    <div className="mt-4 whitespace-pre-wrap text-sm leading-relaxed">
                       {selected.body || selected.snippet}
                     </div>
                   )}
@@ -687,48 +770,9 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
           </div>
         </Card>
 
-        {/* Previous addresses + open-by-name — compact card below the main
-            card. The address list itself lives in the "Your Previous
-            Addresses" modal (opened by the button below). */}
-        <Card className="mt-4">
-          <Card.Content className="p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" onPress={() => setPrevOpen(true)}>
-                <History className="h-4 w-4 text-primary" />
-                Previous addresses
-                <Chip size="sm" variant="soft">
-                  <Chip.Label>{recents.length}</Chip.Label>
-                </Chip>
-              </Button>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Addresses you created or opened in this browser — switch back to
-                any of them. Mail is stored on the server, so the inbox is
-                exactly as you left it.
-              </p>
-            </div>
-
-            {/* Open an inbox you remember by name */}
-            <div className="mt-3 flex items-center gap-2">
-              <div className="relative min-w-0 flex-1">
-                <Input
-                  value={openName}
-                  onChange={(e) => setOpenName(e.target.value.toLowerCase())}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") openExistingInbox();
-                  }}
-                  placeholder="Open existing inbox — type a name"
-                  className="pr-28 sm:pr-32"
-                  fullWidth
-                  aria-label="Open existing inbox by name"
-                />
-                <span className="pointer-events-none absolute right-3 top-1/2 max-w-24 truncate text-xs text-muted-foreground sm:right-4 sm:max-w-none sm:text-sm">
-                  @{state.domain}
-                </span>
-              </div>
-              <Button onPress={openExistingInbox}>Open</Button>
-            </div>
-          </Card.Content>
-        </Card>
+        {/* Previous addresses live ONLY in the "Your Previous Addresses"
+            modal, reached from the Change dialog's "your previous
+            addresses" link (open-by-name lives inside that modal too). */}
 
         {/* Feature strip — 4 items, 2×2 on mobile. */}
         <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -829,7 +873,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
             {
               id: "faq-save",
               q: "How do I save my address?",
-              a: "Tap the Save button above your address. You'll get a private link and a QR code — open either on any device and the same inbox loads, with all its mail.",
+              a: "Tap the Save button above your address and your private link is copied instantly — open it on any device and the same inbox loads, with all its mail.",
             },
             {
               id: "faq-how-many",
@@ -839,12 +883,12 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
             {
               id: "faq-where",
               q: "Where do I see if I've received an email?",
-              a: "In the inbox box right below your address on this page. It refreshes automatically every few seconds, and you can also tap Refresh any time.",
+              a: "In the inbox box right below your address on this page. It checks for new mail automatically every few seconds, so messages appear on their own — there is no refresh button to press.",
             },
             {
               id: "faq-change",
               q: "How do I change the email address?",
-              a: "Tap the Change button, type the name you want (4–30 lowercase letters and numbers) or generate a USA-style name or random code, and create the address. You can also switch the domain from the selector in the address box.",
+              a: "Tap the Change button, type the name you want (4–30 lowercase letters and numbers) or generate a USA-style name or random code, and create the address. You can also switch the domain from the selector in the same dialog.",
             },
             {
               id: "faq-what",
@@ -967,25 +1011,28 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                   <DomainControl domain={changeDomainSel} onChange={setChangeDomainSel} fullWidth />
                 </div>
 
-                {/* Preview of the composed address */}
+                {/* Preview of the composed address — the address itself is
+                    solid high-contrast foreground (never gradient/muted
+                    text) so it stays perfectly legible; only the small
+                    label above it is muted. */}
                 <div className="mt-5 rounded-2xl bg-primary/10 px-4 py-4 text-center">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     YOUR EMAIL ADDRESS
                   </p>
-                  <p className="mt-1.5 break-all text-base font-bold sm:text-lg">
+                  <p className="mt-1.5 break-all text-base font-extrabold text-neutral-900 dark:text-white sm:text-lg">
                     {customName}@{changeDomainSel}
                   </p>
                 </div>
               </Modal.Body>
-              <Modal.Footer>
+              <Modal.Footer className="justify-center gap-3">
                 <Button
-                  className="bg-gradient-to-r from-fuchsia-600 to-pink-600 font-semibold text-white"
+                  className="flex-1 bg-gradient-to-r from-fuchsia-600 to-pink-600 font-semibold text-white"
                   onPress={applyChangeAddress}
                 >
                   Change address
                 </Button>
                 <Button
-                  className="bg-neutral-700 font-semibold text-white hover:bg-neutral-600 dark:bg-neutral-800 dark:hover:bg-neutral-700"
+                  className="flex-1 bg-neutral-700 font-semibold text-white hover:bg-neutral-600 dark:bg-neutral-800 dark:hover:bg-neutral-700"
                   slot="close"
                 >
                   <X className="h-4 w-4" /> Cancel
@@ -1014,6 +1061,38 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                 <p className="text-center text-sm leading-relaxed text-muted-foreground">
                   These are your previously used email addresses. Select one to change back to it.
                 </p>
+
+                {/* Open an inbox you remember by name (moved here from the
+                    old below-card block so nothing is lost). */}
+                <p className="mt-5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  OPEN AN INBOX BY NAME
+                </p>
+                <div className="mt-2 flex items-center gap-2">
+                  <div className="relative min-w-0 flex-1">
+                    <Input
+                      value={openName}
+                      onChange={(e) => setOpenName(e.target.value.toLowerCase())}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && openExistingInbox()) setPrevOpen(false);
+                      }}
+                      placeholder="Type a name or full address"
+                      className="pr-28 sm:pr-32"
+                      fullWidth
+                      aria-label="Open existing inbox by name"
+                    />
+                    <span className="pointer-events-none absolute right-3 top-1/2 max-w-24 truncate text-xs text-muted-foreground sm:right-4 sm:max-w-none sm:text-sm">
+                      @{state.domain}
+                    </span>
+                  </div>
+                  <Button
+                    onPress={() => {
+                      if (openExistingInbox()) setPrevOpen(false);
+                    }}
+                  >
+                    Open
+                  </Button>
+                </div>
+
                 {recents.length === 0 ? (
                   <p className="mt-4 text-center text-sm text-muted-foreground">
                     No previous addresses yet — addresses you create will appear here.
@@ -1083,55 +1162,6 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                   slot="close"
                 >
                   <X className="h-4 w-4" /> Exit
-                </Button>
-              </Modal.Footer>
-            </Modal.Dialog>
-          </Modal.Container>
-        </Modal.Backdrop>
-      </Modal>
-
-      {/* Save — HeroUI Modal: private link + QR code for this inbox */}
-      <Modal isOpen={qrOpen} onOpenChange={setQrOpen}>
-        <Modal.Backdrop>
-          <Modal.Container>
-            <Modal.Dialog className="text-center sm:max-w-[420px]">
-              <Modal.CloseTrigger />
-              <Modal.Header>
-                <Modal.Heading>Save this inbox</Modal.Heading>
-              </Modal.Header>
-              <Modal.Body>
-                <p className="text-sm text-muted-foreground">
-                  Keep the private link or scan the QR code to reopen this exact
-                  inbox on any device.
-                </p>
-                <p className="mt-4 break-all font-mono text-sm font-semibold">{address}</p>
-                <div className="mt-3 flex items-center gap-2 rounded-xl border border-border bg-secondary/50 px-3 py-2 text-left">
-                  <Link2 className="h-4 w-4 shrink-0 text-primary" />
-                  <span className="min-w-0 flex-1 truncate text-xs">{saveLinkUrl}</span>
-                  <Button size="sm" variant="outline" onPress={saveLink}>
-                    Copy link
-                  </Button>
-                </div>
-                <div className="mx-auto mt-4 w-fit rounded-3xl bg-white p-4">
-                  {qrDataUrl ? (
-                    <img src={qrDataUrl} alt={`QR code for ${address}`} width={260} height={260} />
-                  ) : (
-                    <p className="flex h-56 w-56 items-center justify-center text-sm text-neutral-500">{address}</p>
-                  )}
-                </div>
-              </Modal.Body>
-              <Modal.Footer className="justify-center">
-                <Button variant="outline" onPress={copyAddress}>Copy address</Button>
-                <Button
-                  onPress={() => {
-                    if (!qrDataUrl) return;
-                    const a = document.createElement("a");
-                    a.href = qrDataUrl;
-                    a.download = "mamunesim-tempmail-qr.png";
-                    a.click();
-                  }}
-                >
-                  <Download className="h-4 w-4" /> Download QR
                 </Button>
               </Modal.Footer>
             </Modal.Dialog>

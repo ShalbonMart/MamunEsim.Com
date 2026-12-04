@@ -1,5 +1,5 @@
 import { Button, Chip, Drawer, Separator } from "@heroui/react";
-import { ArrowUp, Facebook, Mail, Menu, MessageCircle, Minus, Moon, Plus, Send, ShoppingCart, Sun, Trash2, Zap } from "lucide-react";
+import { ArrowUp, Facebook, Mail, Menu, MessageCircle, Minus, Moon, Plus, Send, Settings, ShoppingCart, Sun, Trash2, Zap } from "lucide-react";
 import * as React from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { useCart } from "~/lib/cart";
@@ -124,6 +124,14 @@ export function Header() {
                 </NavLink>
               ),
             )}
+            {/* Temp Mail settings live in the tempmail page's drawer; this
+                link opens it via ?settings=open. */}
+            <Link
+              to="/tempmail?settings=open"
+              className="flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              <Settings className="h-4 w-4" /> Temp Mail Settings
+            </Link>
           </nav>
           <div className="ml-auto flex items-center gap-1">
             <ThemeToggle />
@@ -174,6 +182,13 @@ export function Header() {
                       {item.label}
                     </Link>
                   ))}
+                  <Link
+                    to="/tempmail?settings=open"
+                    onClick={() => setMenuOpen(false)}
+                    className="flex items-center gap-2 rounded-xl px-4 py-3 text-base font-semibold transition-colors hover:bg-secondary"
+                  >
+                    <Settings className="h-5 w-5" /> Temp Mail Settings
+                  </Link>
                 </nav>
                 <Separator className="my-5" />
                 <p className="px-4 text-xs font-bold uppercase tracking-widest text-muted-foreground">
