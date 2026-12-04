@@ -216,7 +216,6 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   const [openName, setOpenName] = React.useState("");
   const [messages, setMessages] = React.useState<TempMessage[]>([]);
   const [selected, setSelected] = React.useState<TempMessage | null>(null);
-  const [updatedAt, setUpdatedAt] = React.useState<Date | null>(null);
   const [copied, setCopied] = React.useState(false);
   const [toast, setToast] = React.useState<string | null>(null);
   const [changeOpen, setChangeOpen] = React.useState(false);
@@ -331,9 +330,8 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
         );
       }
     } catch {
-      // API unreachable — keep showing what we have, just update the time.
+      // API unreachable — keep showing what we have.
     }
-    setUpdatedAt(new Date());
   }, [state]);
 
   /** Fetch the full body of one message and open it in the reader pane. */
@@ -532,8 +530,12 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
             is reached from the site header menu (?settings=open). */}
 
         {/* ONE UNIFIED CARD — address header, gradient action bar and the
-            inbox below it, like the reference design. */}
-        <Card className="overflow-hidden">
+            inbox below it, like the reference design. The whole card has
+            the reference's soft gradient surface: --card blended towards
+            the brand magenta, so light mode reads white → soft pink and
+            dark mode a subtly magenta-tinted dark, with a tinted border
+            and a soft magenta glow shadow. */}
+        <Card className="overflow-hidden border border-primary/25 bg-[linear-gradient(135deg,var(--card)_30%,color-mix(in_srgb,var(--card)_76%,#e20074)_100%)] shadow-[0_18px_50px_-16px_rgb(226_0_116/0.35)]">
           {/* Address header — label + address, centered, no logo. */}
           <div className="px-4 pb-5 pt-6 sm:px-6">
             <p className="text-center text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
@@ -581,66 +583,62 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                 selected && "hidden md:block",
               )}
             >
-              <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  INBOX
-                </p>
-                {/* Passive status text only — NO manual refresh button.
-                    The 5s auto-refresh polling is the only refresh
-                    mechanism, exactly as the user asked. */}
-                <p className="text-right text-[11px] text-muted-foreground">
-                  {messages.length} {messages.length === 1 ? "message" : "messages"}
-                  {settings.autoRefresh ? " · Auto-refresh 5s" : ""}
-                  {updatedAt
-                    ? ` · Updated ${updatedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
-                    : ""}
-                </p>
-              </div>
+              {/* No inbox header row at all — no INBOX label, no counts or
+                  status text. The inbox starts directly with the message
+                  list or the empty state, so it stays clean. (The 5s
+                  auto-refresh polling still runs silently.) */}
               {messages.length === 0 ? (
-                <div className="flex flex-col items-center gap-3 px-5 py-10 text-center text-muted-foreground">
-                  {/* Lively "waiting" animation: pulsing rings around a
-                      gently floating envelope — the inbox is continuously
-                      auto-checking (5s polling never stops while the page
-                      is open), so mail appears here on its own. */}
-                  <div className="relative flex h-20 w-20 items-center justify-center" aria-hidden>
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/15" />
-                    <span
-                      className="absolute inline-flex h-14 w-14 animate-ping rounded-full bg-primary/20"
-                      style={{ animationDelay: "0.45s" }}
-                    />
-                    <motion.span
-                      animate={{ y: [0, -6, 0] }}
-                      transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
-                      className="relative flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-600 to-pink-600 text-white shadow-lg shadow-primary/30"
+                <div className="flex flex-col items-center px-5 py-10 text-center">
+                  {/* Reference-style waiting state: one large ring with a
+                      rotating magenta-gradient arc on a faint track, the
+                      logo centered inside it, and a single muted line
+                      below — nothing else. The 5s auto-refresh polling
+                      keeps running silently, so mail appears on its own. */}
+                  <div className="relative h-48 w-48" aria-hidden>
+                    <svg
+                      viewBox="0 0 200 200"
+                      fill="none"
+                      className="h-full w-full animate-[spin_1.4s_linear_infinite]"
                     >
-                      <Mail className="h-7 w-7" />
-                    </motion.span>
-                  </div>
-                  <p className="text-sm font-semibold text-foreground" role="status">
-                    Waiting for emails
-                    <span aria-hidden className="ml-0.5 inline-flex">
-                      {[0, 1, 2].map((i) => (
-                        <span
-                          key={i}
-                          className="animate-bounce"
-                          style={{ animationDelay: `${i * 0.18}s` }}
+                      <defs>
+                        <linearGradient
+                          id="tempmail-ring-gradient"
+                          x1="0%"
+                          y1="0%"
+                          x2="100%"
+                          y2="100%"
                         >
-                          .
-                        </span>
-                      ))}
+                          <stop offset="0%" stopColor="#d946ef" />
+                          <stop offset="100%" stopColor="#db2777" />
+                        </linearGradient>
+                      </defs>
+                      <circle
+                        cx="100"
+                        cy="100"
+                        r="88"
+                        strokeWidth="10"
+                        className="stroke-primary/10"
+                      />
+                      <circle
+                        cx="100"
+                        cy="100"
+                        r="88"
+                        strokeWidth="10"
+                        strokeLinecap="round"
+                        stroke="url(#tempmail-ring-gradient)"
+                        strokeDasharray="140 413"
+                      />
+                    </svg>
+                    <span className="absolute inset-0 flex items-center justify-center">
+                      <img
+                        src="/logo.png"
+                        alt=""
+                        className="h-16 w-16 rounded-2xl shadow-lg"
+                      />
                     </span>
-                  </p>
-                  <p className="max-w-64 text-xs leading-relaxed">
-                    Send a message to the address above — this inbox checks
-                    automatically every few seconds, and your mail will appear
-                    here on its own.
-                  </p>
-                  <p className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-500">
-                    <span className="relative flex h-2 w-2">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                      <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-                    </span>
-                    Listening for new mail
+                  </div>
+                  <p className="mt-5 text-sm text-muted-foreground" role="status">
+                    Your incoming emails will be displayed here…
                   </p>
                 </div>
               ) : (
