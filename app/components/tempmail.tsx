@@ -3,9 +3,9 @@ import {
   Accordion, Button, Card, Chip, Drawer, Input, ListBox, Modal, Select, Switch,
 } from "@heroui/react";
 import {
-  ArrowLeft, Ban, Check, Copy, Dices, Download, EyeOff, History, Inbox,
-  Link2, Mail, QrCode, RefreshCw, Settings as SettingsIcon,
-  ShieldCheck, Sparkles, Timer, Trash2,
+  ArrowLeft, Ban, Check, Copy, Download, EyeOff, History,
+  Link2, Mail, Pencil, RefreshCw, Save, Settings as SettingsIcon,
+  ShieldCheck, Shuffle, Timer, X,
 } from "lucide-react";
 import QRCode from "qrcode";
 import * as React from "react";
@@ -35,6 +35,51 @@ function saveReadIds(addr: string, ids: Set<string>) {
   try {
     localStorage.setItem(readIdsKey(addr), JSON.stringify([...ids].slice(-200)));
   } catch { /* ignore */ }
+}
+
+/**
+ * Split a stored `From` value ("T-Mobile USA <donotreply@…>" as written by
+ * the Email Worker, or a bare address) into display name + email address
+ * for the reference-style inbox rows.
+ */
+function parseSender(from: string): { name: string; email: string } {
+  const m = from.match(/^(.*?)\s*<([^>]+)>$/);
+  if (m) {
+    const name = m[1].replace(/^"|"$/g, "").trim();
+    return { name: name || m[2], email: m[2] };
+  }
+  return { name: from, email: from };
+}
+
+/**
+ * Avatar initials from a sender display name — first letters of the first
+ * two words, e.g. "T-Mobile USA" → "TU".
+ */
+function senderInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const first = words[0]?.match(/[a-zA-Z0-9]/)?.[0] ?? "?";
+  const second = words[1]?.match(/[a-zA-Z0-9]/)?.[0] ?? "";
+  return (first + second).toUpperCase();
+}
+
+/** "just now" / "1 minute ago" / "12 hours ago" / "2 days ago" style. */
+function formatRelativeTime(value: string | number): string {
+  const t = typeof value === "number" ? value : new Date(value).getTime();
+  if (!Number.isFinite(t)) return "";
+  const diff = Date.now() - t;
+  if (diff < 45_000) return "just now";
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 60) return minutes === 1 ? "1 minute ago" : `${minutes} minutes ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return days === 1 ? "1 day ago" : `${days} days ago`;
+  const weeks = Math.floor(days / 7);
+  if (weeks < 5) return weeks === 1 ? "1 week ago" : `${weeks} weeks ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return months === 1 ? "1 month ago" : `${months} months ago`;
+  const years = Math.floor(days / 365);
+  return years === 1 ? "1 year ago" : `${years} years ago`;
 }
 
 /** Short beep for the "sound on new mail" setting (WebAudio, no asset). */
@@ -73,9 +118,11 @@ interface StoredInbox {
 function DomainControl({
   domain,
   onChange,
+  fullWidth = false,
 }: {
   domain: string;
   onChange: (domain: string) => void;
+  fullWidth?: boolean;
 }) {
   if (TEMPMAIL_DOMAINS.length <= 1) {
     return (
@@ -91,7 +138,7 @@ function DomainControl({
         if (key) onChange(String(key));
       }}
       aria-label="Email domain"
-      className="w-44 max-w-full sm:w-52"
+      className={fullWidth ? "w-full" : "w-44 max-w-full sm:w-52"}
     >
       <Select.Trigger>
         <Select.Value />
@@ -174,9 +221,13 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   const [copied, setCopied] = React.useState(false);
   const [toast, setToast] = React.useState<string | null>(null);
   const [changeOpen, setChangeOpen] = React.useState(false);
+  const [prevOpen, setPrevOpen] = React.useState(false);
   const [qrOpen, setQrOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [customName, setCustomName] = React.useState("");
+  // Domain picked inside the Change dialog — applied together with the
+  // username only when "Change address" is pressed.
+  const [changeDomainSel, setChangeDomainSel] = React.useState(TEMPMAIL_DOMAINS[0]);
   const [qrDataUrl, setQrDataUrl] = React.useState<string | null>(null);
   const [saveLinkUrl, setSaveLinkUrl] = React.useState("");
   const [selectedLoading, setSelectedLoading] = React.useState(false);
@@ -375,34 +426,31 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
     showToast(`Inbox opened · ${addressFor(name, d)}`);
   };
 
-  /** Change only the domain — the name stays, now on the new domain. */
-  const changeDomain = (domain: string) => {
-    const d = domain.trim().toLowerCase();
-    if (!isTempmailDomain(d)) return;
-    setState((s) => (s ? { ...s, domain: d } : s));
-    showToast(`Domain · @${d}`);
-  };
-
   /** Open the Save dialog: private link (address-based) + QR code. */
   const openSave = () => {
     setSaveLinkUrl(linkFor(state.localPart, state.domain));
     setQrOpen(true);
   };
 
-  /** One-tap new address in either generation mode (current domain). */
-  const newAddress = (mode: "usa" | "code") => {
-    switchToInbox(mode === "usa" ? generateUSAName() : generateLocalPart());
+  /** Open the Change dialog pre-filled with the current username + domain. */
+  const openChangeModal = () => {
+    setCustomName(state.localPart);
+    setChangeDomainSel(state.domain);
+    setChangeOpen(true);
   };
 
-  const applyCustomName = () => {
+  /** Apply the Change dialog: username + domain together. */
+  const applyChangeAddress = () => {
     const name = customName.trim().toLowerCase();
     if (!isValidCustomName(name)) {
       showToast("4–30 characters · lowercase letters and numbers only");
       return;
     }
-    setState((s) => (s ? { ...s, localPart: name } : s));
+    const d = changeDomainSel.trim().toLowerCase();
+    if (!isTempmailDomain(d)) return;
+    setState((s) => (s ? { ...s, localPart: name, domain: d } : s));
     setChangeOpen(false);
-    showToast(`Address changed to ${addressFor(name, state.domain)}`);
+    showToast(`Address changed to ${addressFor(name, d)}`);
   };
 
   const openExistingInbox = () => {
@@ -443,101 +491,79 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
   return (
     <div className="mx-auto w-full max-w-5xl px-3 py-4 sm:px-6 sm:py-6">
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
-        {/* Slim centered page header — no marketing hero. */}
-        <div className="relative mb-4 text-center">
+        {/* No page header — the page starts directly with the main card.
+            Only subtle utility icon buttons sit at the top-right. */}
+        <div className="mb-2 flex items-center justify-end gap-1">
           <Button
             isIconOnly
             size="sm"
             variant="ghost"
-            className="absolute right-0 top-0"
+            aria-label="Refresh inbox"
+            onPress={() => {
+              void refresh();
+              showToast("Inbox refreshed");
+            }}
+          >
+            <RefreshCw className="h-5 w-5" />
+          </Button>
+          <Button
+            isIconOnly
+            size="sm"
+            variant="ghost"
             aria-label="Settings"
             onPress={() => setSettingsOpen(true)}
           >
             <SettingsIcon className="h-5 w-5" />
           </Button>
-          <img
-            src="/logo.png"
-            alt="MamunEsim logo"
-            width={40}
-            height={40}
-            className="mx-auto h-10 w-10 rounded-[22%]"
-          />
-          <h1 className="mt-2 text-xl font-bold tracking-tight sm:text-2xl">
-            Temporary Mail
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            A simple temporary mail service — free, no signup.
-          </p>
-          <div className="mt-2 flex justify-center">
-            <Chip size="sm" variant="soft" color="success">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-              <Chip.Label>Live · receive-only</Chip.Label>
-            </Chip>
-          </div>
         </div>
 
-        {/* ADDRESS BOX — the hero of the page: domain selector, the full
-            address in large mono type, and the main action row. */}
+        {/* ONE UNIFIED CARD — address header, gradient action bar and the
+            inbox below it, like the reference design. */}
         <Card className="overflow-hidden">
-          <Card.Content className="p-4 sm:p-6">
-            <div className="flex flex-col items-center gap-1.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Domain
-              </span>
-              <DomainControl domain={state.domain} onChange={changeDomain} />
-            </div>
-            <p className="mt-3 break-all text-center font-mono text-xl font-bold leading-snug tracking-tight sm:text-3xl">
+          {/* Address header */}
+          <div className="relative px-4 pb-5 pt-6 sm:px-6">
+            <img
+              src="/logo.png"
+              alt="MamunEsim logo"
+              width={40}
+              height={40}
+              className="absolute right-4 top-4 h-10 w-10 rounded-full object-cover sm:right-5 sm:top-5"
+            />
+            <p className="text-center text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              YOUR TEMPORARY EMAIL ADDRESS
+            </p>
+            <p className="mt-2 break-all px-1 text-center text-lg font-extrabold leading-snug tracking-tight sm:px-10 sm:text-2xl">
               {address}
             </p>
-            <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
-              Private · Receive-only · anyone who knows this address can open its inbox — keep your private link safe
-            </p>
-            <div className="mx-auto mt-4 grid max-w-2xl grid-cols-3 gap-2 sm:grid-cols-5">
-              <Button onPress={copyAddress} className={cn("w-full", copied && "bg-emerald-500 hover:bg-emerald-500")}>
-                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                {copied ? "Copied" : "Copy"}
-              </Button>
-              <Button
-                variant="outline"
-                className="w-full"
-                onPress={() => {
-                  setCustomName(generateUSAName());
-                  setChangeOpen(true);
-                }}
-              >
-                Change
-              </Button>
-              <Button variant="outline" className="w-full" onPress={openSave}>
-                <QrCode className="h-4 w-4" /> Save
-              </Button>
-              <Button
-                variant="outline"
-                className="w-full"
-                onPress={() => {
-                  void refresh();
-                  showToast("Inbox refreshed");
-                }}
-              >
-                <RefreshCw className="h-4 w-4" /> Refresh
-              </Button>
-              <Button variant="outline" className="col-span-3 w-full sm:col-span-1" onPress={() => newAddress("code")}>
-                <Dices className="h-4 w-4" /> New Address
-              </Button>
-            </div>
-            <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5">
-              <span className="text-[11px] text-muted-foreground">Generate style:</span>
-              <Button size="sm" variant="ghost" onPress={() => newAddress("usa")}>
-                <Sparkles className="h-3.5 w-3.5" /> USA name
-              </Button>
-              <Button size="sm" variant="ghost" onPress={() => newAddress("code")}>
-                <Dices className="h-3.5 w-3.5" /> Random code
-              </Button>
-            </div>
-          </Card.Content>
-        </Card>
+          </div>
 
-        {/* Inbox — the main focus, directly under the address card */}
-        <Card className="mt-4 overflow-hidden">
+          {/* Action bar — 3 equal segments on the brand magenta gradient */}
+          <div className="flex divide-x divide-white/20 bg-gradient-to-r from-fuchsia-600 to-pink-600">
+            <button
+              type="button"
+              className="flex flex-1 cursor-pointer items-center justify-center gap-2 py-3 text-sm font-bold text-white transition-colors hover:bg-white/10 sm:text-base"
+              onClick={openChangeModal}
+            >
+              <Pencil className="h-4 w-4 sm:h-5 sm:w-5" /> Change
+            </button>
+            <button
+              type="button"
+              className="flex flex-1 cursor-pointer items-center justify-center gap-2 py-3 text-sm font-bold text-white transition-colors hover:bg-white/10 sm:text-base"
+              onClick={() => void copyAddress()}
+            >
+              {copied ? <Check className="h-4 w-4 sm:h-5 sm:w-5" /> : <Copy className="h-4 w-4 sm:h-5 sm:w-5" />}
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button
+              type="button"
+              className="flex flex-1 cursor-pointer items-center justify-center gap-2 py-3 text-sm font-bold text-white transition-colors hover:bg-white/10 sm:text-base"
+              onClick={openSave}
+            >
+              <Save className="h-4 w-4 sm:h-5 sm:w-5" /> Save
+            </button>
+          </div>
+
+          {/* Inbox — inside the same card, below the action bar */}
           <div className="grid md:grid-cols-[2fr_3fr]">
             {/* Message list — on mobile it hides while a message is open
                 (the reader takes over, with a Back button). */}
@@ -547,30 +573,17 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                 selected && "hidden md:block",
               )}
             >
-              <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5 sm:px-4">
-                <p className="flex items-center gap-2 text-sm font-bold">
-                  <Inbox className="h-4 w-4 text-primary" /> Inbox {messages.length}
+              <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  INBOX
                 </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onPress={() => {
-                    void refresh();
-                    showToast("Inbox refreshed");
-                  }}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" /> Refresh
-                </Button>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-border/60 px-3.5 py-1.5 text-[11px] text-muted-foreground sm:px-4">
-                <span>New mail: {messages.filter((m) => !m.read).length}</span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-                  Listening for new mail
-                </span>
-                <span className="ml-auto">
-                  Updated {updatedAt ? updatedAt.toLocaleTimeString() : "…"}
-                </span>
+                <p className="text-right text-[11px] text-muted-foreground">
+                  {messages.length} {messages.length === 1 ? "message" : "messages"}
+                  {settings.autoRefresh ? " · Auto-refresh 5s" : ""}
+                  {updatedAt
+                    ? ` · Updated ${updatedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+                    : ""}
+                </p>
               </div>
               {messages.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 px-5 py-8 text-center text-muted-foreground">
@@ -583,40 +596,52 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                 </div>
               ) : (
                 <ul className="divide-y divide-border">
-                  {messages.map((m) => (
-                    <li key={m.id}>
-                      <button
-                        className={cn(
-                          "w-full cursor-pointer px-3.5 py-2.5 text-left transition-colors hover:bg-secondary sm:px-4",
-                          selected?.id === m.id && "bg-secondary",
-                        )}
-                        onClick={() => void openMessage(m)}
-                      >
-                        <div className="flex items-start gap-2.5">
-                          {settings.avatars && (
-                            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">
-                              {(m.from.trim()[0] ?? "?").toUpperCase()}
-                            </span>
+                  {messages.map((m) => {
+                    const sender = parseSender(m.from);
+                    return (
+                      <li key={m.id}>
+                        <button
+                          className={cn(
+                            "w-full cursor-pointer px-3 py-3 text-left transition-colors hover:bg-secondary sm:px-4",
+                            selected?.id === m.id && "bg-secondary",
                           )}
-                          <span className="min-w-0 flex-1">
-                            <span className={cn("flex items-baseline gap-2 text-[13px]", !m.read && "font-bold")}>
-                              <span className="min-w-0 flex-1 truncate">{m.from}</span>
-                              {!m.read && <span className="h-1.5 w-1.5 shrink-0 self-center rounded-full bg-primary" />}
-                              <span className="shrink-0 text-[11px] font-normal text-muted-foreground">
-                                {new Date(m.receivedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                          onClick={() => void openMessage(m)}
+                        >
+                          <div className="flex items-center gap-2.5 sm:gap-3">
+                            {/* Unread marker — small blue dot at the far left */}
+                            <span className="flex w-2 shrink-0 justify-center">
+                              {!m.read && <span className="h-2 w-2 rounded-full bg-blue-500" />}
+                            </span>
+                            {settings.avatars && (
+                              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-green-600 text-sm font-bold text-white shadow-sm">
+                                {senderInitials(sender.name)}
                               </span>
-                            </span>
-                            <span className={cn("block truncate text-[13px]", !m.read ? "font-semibold" : "text-muted-foreground")}>
-                              {m.subject}
-                            </span>
-                            {m.snippet && (
-                              <span className="block truncate text-xs text-muted-foreground">{m.snippet}</span>
                             )}
-                          </span>
-                        </div>
-                      </button>
-                    </li>
-                  ))}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-bold">
+                                {sender.name}
+                              </span>
+                              {sender.email !== sender.name && (
+                                <span className="block truncate text-xs text-muted-foreground">
+                                  {sender.email}
+                                </span>
+                              )}
+                            </span>
+                            <span
+                              className={cn(
+                                "shrink-0 text-[11px]",
+                                !m.read
+                                  ? "font-semibold text-blue-500"
+                                  : "text-muted-foreground",
+                              )}
+                            >
+                              {formatRelativeTime(m.receivedAt)}
+                            </span>
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -662,125 +687,48 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
           </div>
         </Card>
 
-        {/* Recent inboxes — compact accordion, collapsed by default so it
-            never pushes the inbox down the page. */}
-        <Accordion className="mt-4" variant="surface">
-          <Accordion.Item id="recent-inboxes">
-            <Accordion.Heading>
-              <Accordion.Trigger>
-                <span className="flex items-center gap-2 text-sm">
-                  <History className="h-4 w-4 text-primary" />
-                  <span className="font-semibold">Recent inboxes</span>
-                  <Chip size="sm" variant="soft">
-                    <Chip.Label>{recents.length}</Chip.Label>
-                  </Chip>
+        {/* Previous addresses + open-by-name — compact card below the main
+            card. The address list itself lives in the "Your Previous
+            Addresses" modal (opened by the button below). */}
+        <Card className="mt-4">
+          <Card.Content className="p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" onPress={() => setPrevOpen(true)}>
+                <History className="h-4 w-4 text-primary" />
+                Previous addresses
+                <Chip size="sm" variant="soft">
+                  <Chip.Label>{recents.length}</Chip.Label>
+                </Chip>
+              </Button>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Addresses you created or opened in this browser — switch back to
+                any of them. Mail is stored on the server, so the inbox is
+                exactly as you left it.
+              </p>
+            </div>
+
+            {/* Open an inbox you remember by name */}
+            <div className="mt-3 flex items-center gap-2">
+              <div className="relative min-w-0 flex-1">
+                <Input
+                  value={openName}
+                  onChange={(e) => setOpenName(e.target.value.toLowerCase())}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") openExistingInbox();
+                  }}
+                  placeholder="Open existing inbox — type a name"
+                  className="pr-28 sm:pr-32"
+                  fullWidth
+                  aria-label="Open existing inbox by name"
+                />
+                <span className="pointer-events-none absolute right-3 top-1/2 max-w-24 truncate text-xs text-muted-foreground sm:right-4 sm:max-w-none sm:text-sm">
+                  @{state.domain}
                 </span>
-                <Accordion.Indicator />
-              </Accordion.Trigger>
-            </Accordion.Heading>
-            <Accordion.Panel>
-              <Accordion.Body>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  Addresses you created or opened in this browser — tap one to switch
-                  back to its inbox. Mail is stored on the server, so the inbox is
-                  exactly as you left it.
-                </p>
-
-                {/* Open an inbox you remember by name */}
-                <div className="mt-3 flex items-center gap-2">
-                  <div className="relative min-w-0 flex-1">
-                    <Input
-                      value={openName}
-                      onChange={(e) => setOpenName(e.target.value.toLowerCase())}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") openExistingInbox();
-                      }}
-                      placeholder="Open existing inbox — type a name"
-                      className="pr-28 sm:pr-32"
-                      fullWidth
-                      aria-label="Open existing inbox by name"
-                    />
-                    <span className="pointer-events-none absolute right-3 top-1/2 max-w-24 truncate text-xs text-muted-foreground sm:right-4 sm:max-w-none sm:text-sm">
-                      @{state.domain}
-                    </span>
-                  </div>
-                  <Button onPress={openExistingInbox}>Open</Button>
-                </div>
-
-                {recents.length === 0 ? (
-                  <p className="mt-3 text-xs text-muted-foreground">
-                    No recent inboxes yet — addresses you create will appear here.
-                  </p>
-                ) : (
-                  <ul className="mt-2 divide-y divide-border">
-                    {recents.map((r) => {
-                      const itemAddress = r.address;
-                      const isCurrent = r.address === address;
-                      return (
-                        <li
-                          key={r.address}
-                          className={cn(
-                            "flex flex-wrap items-center gap-x-2 gap-y-1 py-2",
-                            isCurrent && "rounded-lg bg-secondary/60 px-2",
-                          )}
-                        >
-                          <button
-                            className="min-w-0 flex-1 cursor-pointer text-left"
-                            onClick={() => switchToInbox(r.localPart, r.domain)}
-                          >
-                            <span className="flex items-center gap-2">
-                              <span className="truncate text-[13px] font-semibold">{itemAddress}</span>
-                              {isCurrent && (
-                                <Chip size="sm" variant="soft" color="success">
-                                  <Chip.Label>Current</Chip.Label>
-                                </Chip>
-                              )}
-                            </span>
-                            <span className="block text-[11px] text-muted-foreground">
-                              Last opened {new Date(r.lastOpenedAt).toLocaleString()}
-                            </span>
-                          </button>
-                          <span className="flex items-center gap-0.5">
-                            <Button
-                              isIconOnly
-                              size="sm"
-                              variant="ghost"
-                              aria-label={`Copy address ${itemAddress}`}
-                              onPress={() => void copyText(itemAddress, "Email address copied")}
-                            >
-                              <Copy className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              isIconOnly
-                              size="sm"
-                              variant="ghost"
-                              aria-label={`Copy link for ${itemAddress}`}
-                              onPress={() => void copyText(linkFor(r.localPart, r.domain), "Private link copied")}
-                            >
-                              <Link2 className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              isIconOnly
-                              size="sm"
-                              variant="ghost"
-                              aria-label={`Remove ${itemAddress} from recent list`}
-                              onPress={() => {
-                                setRecents(removeRecentInbox(r.address));
-                                showToast("Removed from recent list");
-                              }}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </Accordion.Body>
-            </Accordion.Panel>
-          </Accordion.Item>
-        </Accordion>
+              </div>
+              <Button onPress={openExistingInbox}>Open</Button>
+            </div>
+          </Card.Content>
+        </Card>
 
         {/* Feature strip — 4 items, 2×2 on mobile. */}
         <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -952,62 +900,190 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
         </Card>
       </motion.div>
 
-      {/* Change address — HeroUI Modal */}
+      {/* Change address — HeroUI Modal, reference layout */}
       <Modal isOpen={changeOpen} onOpenChange={setChangeOpen}>
         <Modal.Backdrop>
           <Modal.Container>
             <Modal.Dialog className="sm:max-w-[480px]">
               <Modal.CloseTrigger />
               <Modal.Header>
-                <Modal.Heading>Change email address</Modal.Heading>
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                    <Pencil className="h-5 w-5" />
+                  </span>
+                  <Modal.Heading>Change your email address</Modal.Heading>
+                </div>
               </Modal.Header>
               <Modal.Body>
-                <p className="text-sm text-muted-foreground">
-                  Pick a new address. Your current inbox and messages stay the same.
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  Customize temporary email address below. You may also view{" "}
+                  <button
+                    type="button"
+                    className="cursor-pointer font-medium text-primary underline underline-offset-2 hover:opacity-80"
+                    onClick={() => {
+                      setChangeOpen(false);
+                      setPrevOpen(true);
+                    }}
+                  >
+                    your previous addresses
+                  </button>
+                  .
                 </p>
-                <div className="mt-4 flex items-center gap-2">
-                  <div className="relative min-w-0 flex-1">
-                    <Input
-                      value={customName}
-                      onChange={(e) => setCustomName(e.target.value.toLowerCase())}
-                      placeholder="yourname"
-                      className="pr-32"
-                      fullWidth
-                      aria-label="Custom email name"
-                    />
-                    <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
-                      @{state.domain}
-                    </span>
-                  </div>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-muted-foreground">Domain:</span>
-                  <DomainControl domain={state.domain} onChange={changeDomain} />
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-muted-foreground">Generate:</span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onPress={() => setCustomName(generateUSAName())}
-                  >
-                    <Sparkles className="h-3.5 w-3.5" /> USA name
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onPress={() => setCustomName(generateLocalPart())}
-                  >
-                    <Dices className="h-3.5 w-3.5" /> Random code
-                  </Button>
-                </div>
-                <p className={cn("mt-3 text-xs", customName && !isValidCustomName(customName) ? "text-red-500" : "text-muted-foreground")}>
+
+                <p className="mt-5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  USERNAME
+                </p>
+                <Input
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value.toLowerCase())}
+                  placeholder="yourname"
+                  className="mt-2"
+                  fullWidth
+                  aria-label="Username"
+                />
+                <p className={cn("mt-2 text-xs", customName && !isValidCustomName(customName) ? "text-red-500" : "text-muted-foreground")}>
                   4–30 characters · lowercase letters and numbers only
                 </p>
+
+                <div className="mt-4 space-y-2">
+                  <Button
+                    className="w-full bg-gradient-to-r from-fuchsia-600 to-pink-600 font-semibold text-white"
+                    onPress={() => setCustomName(generateUSAName())}
+                  >
+                    <Shuffle className="h-4 w-4" /> Random Name
+                  </Button>
+                  <Button
+                    className="w-full bg-gradient-to-r from-fuchsia-600 to-pink-600 font-semibold text-white"
+                    onPress={() => setCustomName(generateLocalPart())}
+                  >
+                    <Shuffle className="h-4 w-4" /> Random Username
+                  </Button>
+                </div>
+
+                <p className="mt-5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  DOMAINS
+                </p>
+                <div className="mt-2">
+                  <DomainControl domain={changeDomainSel} onChange={setChangeDomainSel} fullWidth />
+                </div>
+
+                {/* Preview of the composed address */}
+                <div className="mt-5 rounded-2xl bg-primary/10 px-4 py-4 text-center">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                    YOUR EMAIL ADDRESS
+                  </p>
+                  <p className="mt-1.5 break-all text-base font-bold sm:text-lg">
+                    {customName}@{changeDomainSel}
+                  </p>
+                </div>
               </Modal.Body>
               <Modal.Footer>
-                <Button variant="ghost" slot="close">Cancel</Button>
-                <Button onPress={applyCustomName}>Create address</Button>
+                <Button
+                  className="bg-gradient-to-r from-fuchsia-600 to-pink-600 font-semibold text-white"
+                  onPress={applyChangeAddress}
+                >
+                  Change address
+                </Button>
+                <Button
+                  className="bg-neutral-700 font-semibold text-white hover:bg-neutral-600 dark:bg-neutral-800 dark:hover:bg-neutral-700"
+                  slot="close"
+                >
+                  <X className="h-4 w-4" /> Cancel
+                </Button>
+              </Modal.Footer>
+            </Modal.Dialog>
+          </Modal.Container>
+        </Modal.Backdrop>
+      </Modal>
+
+      {/* Your Previous Addresses — HeroUI Modal, reference layout */}
+      <Modal isOpen={prevOpen} onOpenChange={setPrevOpen}>
+        <Modal.Backdrop>
+          <Modal.Container>
+            <Modal.Dialog className="sm:max-w-[520px]">
+              <Modal.CloseTrigger />
+              <Modal.Header>
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                    <History className="h-5 w-5" />
+                  </span>
+                  <Modal.Heading>Your Previous Addresses</Modal.Heading>
+                </div>
+              </Modal.Header>
+              <Modal.Body>
+                <p className="text-center text-sm leading-relaxed text-muted-foreground">
+                  These are your previously used email addresses. Select one to change back to it.
+                </p>
+                {recents.length === 0 ? (
+                  <p className="mt-4 text-center text-sm text-muted-foreground">
+                    No previous addresses yet — addresses you create will appear here.
+                  </p>
+                ) : (
+                  <div className="mt-4 space-y-2.5">
+                    {recents.map((r) => {
+                      const isCurrent = r.address === address;
+                      return (
+                        <div
+                          key={r.address}
+                          className={cn(
+                            "flex items-center gap-3 rounded-2xl border p-3.5",
+                            isCurrent
+                              ? "border-primary/60 bg-primary/10"
+                              : "border-border bg-secondary/40",
+                          )}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <span className="break-all text-sm font-bold">{r.address}</span>
+                              {isCurrent && (
+                                <span className="rounded-full bg-gradient-to-r from-fuchsia-600 to-pink-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                                  ACTIVE
+                                </span>
+                              )}
+                            </p>
+                            {r.lastOpenedAt ? (
+                              <p className="mt-0.5 text-xs text-muted-foreground">
+                                {formatRelativeTime(r.lastOpenedAt)}
+                              </p>
+                            ) : null}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              type="button"
+                              aria-label={`Switch to ${r.address}`}
+                              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-600 to-pink-600 text-white shadow-sm transition-transform hover:scale-105"
+                              onClick={() => {
+                                setPrevOpen(false);
+                                switchToInbox(r.localPart, r.domain);
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${r.address} from previous addresses`}
+                              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-600 to-pink-600 text-white shadow-sm transition-transform hover:scale-105"
+                              onClick={() => {
+                                setRecents(removeRecentInbox(r.address));
+                                showToast("Removed from previous addresses");
+                              }}
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Modal.Body>
+              <Modal.Footer className="justify-end">
+                <Button
+                  className="bg-neutral-900 font-semibold text-white hover:bg-neutral-700 dark:bg-neutral-700 dark:hover:bg-neutral-600"
+                  slot="close"
+                >
+                  <X className="h-4 w-4" /> Exit
+                </Button>
               </Modal.Footer>
             </Modal.Dialog>
           </Modal.Container>
