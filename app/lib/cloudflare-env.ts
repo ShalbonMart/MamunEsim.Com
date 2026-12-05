@@ -10,6 +10,7 @@ import { createContext } from "react-router";
 export interface MailKVNamespace {
   get(key: string): Promise<string | null>;
   put(key: string, value: string): Promise<void>;
+  delete(key: string): Promise<void>;
 }
 
 /** Cloudflare Worker environment bindings (see wrangler.jsonc). */

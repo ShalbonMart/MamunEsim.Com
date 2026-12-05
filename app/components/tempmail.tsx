@@ -3,7 +3,8 @@ import {
   Accordion, Button, Card, Chip, Drawer, Input, ListBox, Modal, Select, Switch,
 } from "@heroui/react";
 import {
-  Ban, Check, ChevronLeft, Copy, EyeOff, History,
+  Ban, Check, ChevronLeft, Copy, Download, Eye, EyeOff, File, FileAudio,
+  FileImage, FileText, FileVideo, History, Paperclip,
   Pencil, Save,
   ShieldCheck, Shuffle, Timer, Trash2, X,
 } from "lucide-react";
@@ -14,7 +15,7 @@ import {
   DEFAULT_SETTINGS, TEMPMAIL_DOMAINS, addressFor, generateLocalPart,
   generateUSAName, isTempmailDomain, isValidCustomName, parseRouteParam,
   privateLinkFor, recordRecentInbox, removeRecentInbox, splitAddress,
-  type RecentInbox, type TempMailSettings, type TempMessage,
+  type RecentInbox, type TempAttachment, type TempMailSettings, type TempMessage,
 } from "~/lib/tempmail";
 import { cn } from "~/lib/utils";
 
@@ -90,6 +91,8 @@ const EMAIL_FLUID_CSS = [
   "html,body{margin:0;padding:0}",
   "*{max-width:100%!important;box-sizing:border-box}",
   "img{height:auto!important}",
+  "video,iframe{max-width:100%!important}",
+  "video{height:auto!important}",
   "table{table-layout:auto!important}",
   "body{word-wrap:break-word;overflow-wrap:break-word}",
   "pre{white-space:pre-wrap;word-wrap:break-word}",
@@ -118,6 +121,129 @@ function buildEmailSrcDoc(html: string): string {
  * short mails leave the white sheet filling the same height.
  */
 const READER_BODY_CLASS = "h-[clamp(300px,60dvh,640px)]";
+
+/** Human-readable byte size for attachment rows ("812 B", "24.5 KB", "1.2 MB"). */
+function formatBytes(size: number): string {
+  if (!Number.isFinite(size) || size <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  const exp = Math.min(Math.floor(Math.log10(size) / 3), units.length - 1);
+  const value = size / 10 ** (3 * exp);
+  return `${exp === 0 || value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[exp]}`;
+}
+
+type AttachmentKind = "image" | "video" | "audio" | "pdf" | "file";
+
+function attachmentKind(contentType: string): AttachmentKind {
+  const ct = contentType.toLowerCase();
+  if (ct.startsWith("image/")) return "image";
+  if (ct.startsWith("video/")) return "video";
+  if (ct.startsWith("audio/")) return "audio";
+  if (ct === "application/pdf") return "pdf";
+  return "file";
+}
+
+const ATTACHMENT_ICONS: Record<AttachmentKind, typeof File> = {
+  image: FileImage,
+  video: FileVideo,
+  audio: FileAudio,
+  pdf: FileText,
+  file: File,
+};
+
+/**
+ * One attachment in the reader's Attachments section. Rendering follows
+ * the type: images get an inline preview (tap opens the full image in a
+ * new tab), video/audio get native players, everything else gets View /
+ * Download buttons. Attachments that exceeded the storage caps arrive
+ * with stored:false and render as an unavailable row.
+ */
+function AttachmentItem({ att }: { att: TempAttachment }) {
+  const kind = attachmentKind(att.contentType);
+  const Icon = ATTACHMENT_ICONS[kind];
+  const downloadUrl = att.url ? `${att.url}&download=1` : "";
+
+  if (!att.stored || !att.url) {
+    return (
+      <div className="flex items-center gap-3 rounded-2xl border border-border bg-secondary/40 p-3 opacity-70">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
+          <Icon className="h-5 w-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{att.filename}</span>
+          <span className="block text-xs text-muted-foreground">
+            {formatBytes(att.size)} · Too large to store
+          </span>
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-2xl border border-border bg-secondary/40 p-3">
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+          <Icon className="h-5 w-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{att.filename}</span>
+          <span className="block text-xs text-muted-foreground">
+            {formatBytes(att.size)} · {att.contentType}
+          </span>
+        </span>
+        {(kind === "pdf" || kind === "file") && (
+          <span className="flex shrink-0 items-center gap-1.5">
+            <a
+              href={att.url}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-semibold transition-colors hover:bg-secondary"
+            >
+              <Eye className="h-3.5 w-3.5" /> View
+            </a>
+            <a
+              href={downloadUrl}
+              className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-fuchsia-600 to-pink-600 px-2.5 py-1.5 text-xs font-semibold text-white"
+            >
+              <Download className="h-3.5 w-3.5" /> Download
+            </a>
+          </span>
+        )}
+      </div>
+
+      {kind === "image" && (
+        <a href={att.url} target="_blank" rel="noreferrer" className="mt-2.5 block">
+          <img
+            src={att.url}
+            alt={att.filename}
+            loading="lazy"
+            className="max-h-72 w-full rounded-xl bg-white object-contain"
+          />
+        </a>
+      )}
+      {kind === "video" && (
+        <video
+          controls
+          preload="metadata"
+          src={att.url}
+          className="mt-2.5 max-h-80 w-full rounded-xl bg-black"
+        />
+      )}
+      {kind === "audio" && (
+        <audio controls preload="metadata" src={att.url} className="mt-2.5 w-full" />
+      )}
+      {(kind === "image" || kind === "video" || kind === "audio") && (
+        <div className="mt-2 flex justify-end">
+          <a
+            href={downloadUrl}
+            className="flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-semibold transition-colors hover:bg-secondary"
+          >
+            <Download className="h-3.5 w-3.5" /> Download
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Short beep for the "sound on new mail" setting (WebAudio, no asset). */
 function playMailBeep() {
@@ -736,6 +862,26 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                   </div>
                 </div>
               )}
+
+              {/* Attachments — under the body. Inline images referenced
+                  from the HTML already render inside the body above
+                  (their cid: URLs were rewritten to the attachment
+                  endpoint when the mail was stored); this section lists
+                  EVERY attachment with a preview, player or download,
+                  per type. */}
+              {selected.attachments && selected.attachments.length > 0 && (
+                <div className="mt-5 px-4 sm:px-5">
+                  <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <Paperclip className="h-3.5 w-3.5" />
+                    Attachments · {selected.attachments.length}
+                  </p>
+                  <div className="mt-2.5 space-y-2.5">
+                    {selected.attachments.map((att, i) => (
+                      <AttachmentItem key={`${att.filename}-${i}`} att={att} />
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <>
@@ -881,16 +1027,40 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                                   {sender.email}
                                 </span>
                               )}
-                            </span>
-                            <span
-                              className={cn(
-                                "shrink-0 text-[11px]",
-                                !m.read
-                                  ? "font-semibold text-blue-500"
-                                  : "text-muted-foreground",
+                              {/* Subject line — mails from the same sender
+                                  (e.g. a carrier) are told apart by this,
+                                  without opening each one. */}
+                              <span
+                                className={cn(
+                                  "block truncate text-[13px] font-semibold",
+                                  m.read && "text-foreground/80",
+                                )}
+                              >
+                                {m.subject}
+                              </span>
+                              {m.snippet && (
+                                <span className="block truncate text-xs text-muted-foreground">
+                                  {m.snippet}
+                                </span>
                               )}
-                            >
-                              {formatRelativeTime(m.receivedAt)}
+                            </span>
+                            <span className="flex shrink-0 flex-col items-end gap-1 self-start pt-0.5">
+                              <span
+                                className={cn(
+                                  "text-[11px]",
+                                  !m.read
+                                    ? "font-semibold text-blue-500"
+                                    : "text-muted-foreground",
+                                )}
+                              >
+                                {formatRelativeTime(m.receivedAt)}
+                              </span>
+                              {m.hasAttachments && (
+                                <Paperclip
+                                  className="h-3.5 w-3.5 text-muted-foreground"
+                                  aria-label="Has attachments"
+                                />
+                              )}
                             </span>
                           </div>
                         </button>

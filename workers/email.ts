@@ -1,12 +1,19 @@
 import PostalMime from "postal-mime";
 import type { WorkerEnv } from "../app/lib/cloudflare-env";
+import { escapeRegExp } from "../app/lib/domains";
 import {
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_ATTACHMENT_BYTES,
+  MAX_MESSAGE_ATTACHMENT_BYTES,
   appendToInbox,
+  attachmentUrlFor,
+  base64ToBytes,
   makeSnippet,
   normalizeAddress,
+  saveAttachment,
   stripHtml,
 } from "../app/lib/mail-store";
-import type { StoredMessage } from "../app/lib/tempmail";
+import type { StoredAttachmentMeta, StoredMessage } from "../app/lib/tempmail";
 
 /**
  * Cloudflare Email Routing handler.
@@ -35,6 +42,99 @@ export interface IncomingEmailMessage {
 }
 
 type ParsedEmail = Awaited<ReturnType<typeof PostalMime.parse>>;
+type ParsedAttachment = NonNullable<ParsedEmail["attachments"]>[number];
+
+/** Raw bytes of one parsed attachment, whatever shape postal-mime returned. */
+function attachmentBytes(att: ParsedAttachment): Uint8Array {
+  const content = att.content;
+  if (typeof content === "string") {
+    return att.encoding === "base64"
+      ? base64ToBytes(content)
+      : new TextEncoder().encode(content);
+  }
+  if (content instanceof Uint8Array) return content;
+  return new Uint8Array(content);
+}
+
+/**
+ * Point every `cid:` reference to a stored inline attachment at the
+ * attachment endpoint instead, so inline images (carrier eSIM QR codes
+ * are the classic case) actually render in the reader. Handles the
+ * common reference forms — src="cid:xxx", src='cid:xxx', url(cid:xxx) —
+ * with the Content-ID bare or wrapped in <>, in any letter case.
+ */
+function rewriteCidReferences(
+  html: string,
+  address: string,
+  messageId: string,
+  metas: StoredAttachmentMeta[],
+): string {
+  let out = html;
+  metas.forEach((meta, index) => {
+    if (!meta.stored || !meta.contentId) return;
+    const bare = meta.contentId.replace(/[<>]/g, "").trim();
+    if (!bare) return;
+    const url = attachmentUrlFor(address, messageId, index);
+    for (const ref of [`cid:${bare}`, `cid:<${bare}>`]) {
+      out = out.replace(new RegExp(escapeRegExp(ref), "gi"), () => url);
+    }
+  });
+  return out;
+}
+
+/**
+ * Store attachment bytes under their own KV keys (caps enforced in
+ * mail-store constants) and collect the metas for the inbox JSON.
+ * Attachments skipped by the caps keep their meta with stored:false.
+ * Also rewrites cid: references in the HTML to the stored attachments.
+ */
+async function processAttachments(
+  kv: NonNullable<WorkerEnv["MAIL_KV"]>,
+  address: string,
+  messageId: string,
+  attachments: ParsedAttachment[],
+  html: string | null,
+): Promise<{ metas: StoredAttachmentMeta[]; html: string | null }> {
+  const metas: StoredAttachmentMeta[] = [];
+  let total = 0;
+  for (let i = 0; i < attachments.length; i++) {
+    const att = attachments[i];
+    let bytes: Uint8Array | null = null;
+    try {
+      bytes = attachmentBytes(att);
+    } catch {
+      bytes = null;
+    }
+    const size = bytes ? bytes.byteLength : 0;
+    const meta: StoredAttachmentMeta = {
+      filename: att.filename?.trim() || `attachment-${i + 1}`,
+      contentType: att.mimeType?.trim() || "application/octet-stream",
+      size,
+      contentId: att.contentId ?? null,
+      disposition: att.disposition ?? null,
+      stored: false,
+    };
+    const withinCaps =
+      bytes !== null &&
+      i < MAX_ATTACHMENTS_PER_MESSAGE &&
+      size <= MAX_ATTACHMENT_BYTES &&
+      total + size <= MAX_MESSAGE_ATTACHMENT_BYTES;
+    if (bytes && withinCaps) {
+      try {
+        await saveAttachment(kv, address, messageId, i, meta.filename, meta.contentType, bytes);
+        meta.stored = true;
+        total += size;
+      } catch (err) {
+        console.error("[tempmail] attachment save failed:", err);
+      }
+    }
+    metas.push(meta);
+  }
+  return {
+    metas,
+    html: html ? rewriteCidReferences(html, address, messageId, metas) : html,
+  };
+}
 
 function formatFrom(parsed: ParsedEmail, envelopeFrom: string): string {
   const from = parsed.from;
@@ -74,17 +174,36 @@ export async function handleEmail(
   let stored: StoredMessage;
   try {
     const parsed = await PostalMime.parse(message.raw);
-    const html = parsed.html?.trim() ? parsed.html : null;
+    const rawHtml = parsed.html?.trim() ? parsed.html : null;
     const text =
-      parsed.text?.trim() || (html ? stripHtml(html) : "") || "(no readable content)";
+      parsed.text?.trim() || (rawHtml ? stripHtml(rawHtml) : "") || "(no readable content)";
     const date =
       parsed.date && !Number.isNaN(Date.parse(parsed.date))
         ? new Date(parsed.date).toISOString()
         : new Date().toISOString();
+    // The FINAL stored message id — attachment keys and cid: URLs are
+    // built with it, so it is settled before attachments are processed.
+    const id =
+      parsed.messageId?.replace(/[<>]/g, "").trim() ||
+      `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    let html = rawHtml;
+    let attachmentMetas: StoredAttachmentMeta[] = [];
+    try {
+      const processed = await processAttachments(
+        kv,
+        recipient,
+        id,
+        parsed.attachments ?? [],
+        rawHtml,
+      );
+      attachmentMetas = processed.metas;
+      html = processed.html;
+    } catch (err) {
+      // Attachment trouble must never lose the mail itself.
+      console.error("[tempmail] attachment processing failed, storing without:", err);
+    }
     stored = {
-      id:
-        parsed.messageId?.replace(/[<>]/g, "").trim() ||
-        `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+      id,
       from: formatFrom(parsed, message.from),
       to: recipient,
       subject: parsed.subject?.trim() || "(no subject)",
@@ -92,6 +211,7 @@ export async function handleEmail(
       text,
       html,
       snippet: makeSnippet(text),
+      ...(attachmentMetas.length ? { attachments: attachmentMetas } : {}),
     };
   } catch (err) {
     // Parse failed — still file SOMETHING under the recipient so the user

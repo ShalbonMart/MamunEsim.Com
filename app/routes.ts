@@ -6,4 +6,5 @@ export default [
   route("tempmail", "routes/tempmail.tsx"),
   route("tempmail/i/:token", "routes/tempmail-inbox.tsx"),
   route("api/tempmail/inbox", "routes/api.tempmail.inbox.ts"),
+  route("api/tempmail/attachment", "routes/api.tempmail.attachment.ts"),
 ] satisfies RouteConfig;

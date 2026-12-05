@@ -1,6 +1,11 @@
 import type { Route } from "./+types/api.tempmail.inbox";
 import { workerEnvContext } from "~/lib/cloudflare-env";
-import { deleteFromInbox, normalizeAddress, readInbox } from "~/lib/mail-store";
+import {
+  attachmentUrlFor,
+  deleteFromInbox,
+  normalizeAddress,
+  readInbox,
+} from "~/lib/mail-store";
 import type { InboxResponse, StoredMessage, TempMessage } from "~/lib/tempmail";
 
 /**
@@ -40,14 +45,27 @@ function toSummary(m: StoredMessage): TempMessage {
     body: "",
     html: null,
     hasHtml: Boolean(m.html),
+    hasAttachments: (m.attachments?.length ?? 0) > 0,
+    attachmentCount: m.attachments?.length ?? 0,
     receivedAt: m.date,
     date: m.date,
     read: false,
   };
 }
 
-function toFull(m: StoredMessage): TempMessage {
-  return { ...toSummary(m), body: m.text, html: m.html };
+function toFull(m: StoredMessage, address: string): TempMessage {
+  return {
+    ...toSummary(m),
+    body: m.text,
+    html: m.html,
+    // Every attachment carries a ready URL for the attachment endpoint;
+    // entries that were too large to store get an empty URL (the UI
+    // renders them as unavailable from their `stored` flag).
+    attachments: (m.attachments ?? []).map((meta, index) => ({
+      ...meta,
+      url: meta.stored ? attachmentUrlFor(address, m.id, index) : "",
+    })),
+  };
 }
 
 const noStore = { headers: { "Cache-Control": "no-store" } };
@@ -84,7 +102,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
         { status: 404, ...noStore },
       );
     }
-    return Response.json({ address, message: toFull(found), updatedAt }, noStore);
+    return Response.json({ address, message: toFull(found, address), updatedAt }, noStore);
   }
 
   const body: InboxResponse = {

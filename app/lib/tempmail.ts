@@ -13,6 +13,29 @@ export { TEMPMAIL_DOMAINS, PRIMARY_TEMPMAIL_DOMAIN, isTempmailDomain };
  */
 export const TEMPMAIL_DOMAIN = PRIMARY_TEMPMAIL_DOMAIN;
 
+/**
+ * Metadata for one attachment of a stored message. The BYTES never live
+ * in the inbox JSON — they are stored under a separate KV key
+ * (`att:<address>:<messageId>:<index>`, see mail-store.ts). `stored`
+ * is false when the attachment exceeded the storage caps and only its
+ * metadata was kept (the UI shows it as unavailable / too large).
+ */
+export interface StoredAttachmentMeta {
+  filename: string;
+  contentType: string;
+  /** Raw byte size of the attachment content. */
+  size: number;
+  /** Content-ID header value as sent (usually with angle brackets). */
+  contentId?: string | null;
+  /** Content-Disposition header value ("attachment" / "inline" / …). */
+  disposition?: string | null;
+  /** True when the bytes were actually written to KV. */
+  stored: boolean;
+}
+
+/** Attachment metadata as served by the inbox API — meta plus a ready URL. */
+export type TempAttachment = StoredAttachmentMeta & { url: string };
+
 export interface TempMessage {
   id: string;
   from: string;
@@ -25,6 +48,12 @@ export interface TempMessage {
   /** Full HTML body when the mail had one (render sandboxed, never raw). */
   html?: string | null;
   hasHtml?: boolean;
+  /** Attachment details with per-attachment URLs — single-message response only. */
+  attachments?: TempAttachment[];
+  /** True when the message carries at least one attachment (list summaries too). */
+  hasAttachments?: boolean;
+  /** Number of attachments on the message (list summaries too). */
+  attachmentCount?: number;
   receivedAt: string;
   /** Same instant as receivedAt, in the API's `date` field naming. */
   date: string;
@@ -42,6 +71,8 @@ export interface StoredMessage {
   text: string;
   html: string | null;
   snippet: string;
+  /** Attachment metadata (bytes live under separate `att:` KV keys). */
+  attachments?: StoredAttachmentMeta[];
 }
 
 export interface InboxResponse {
