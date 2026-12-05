@@ -1,6 +1,6 @@
 import { motion } from "motion/react";
 import {
-  Accordion, Button, Card, Chip, Drawer, Input, ListBox, Modal, Select, Switch,
+  Accordion, Button, Card, Drawer, Input, ListBox, Modal, Select, Switch,
 } from "@heroui/react";
 import {
   Ban, Check, ChevronLeft, Copy, Download, Eye, EyeOff, File, FileAudio,
@@ -12,9 +12,10 @@ import * as React from "react";
 import { Link, useLocation } from "react-router";
 import { formatBDT, PRODUCTS } from "~/lib/products";
 import {
-  DEFAULT_SETTINGS, TEMPMAIL_DOMAINS, addressFor, generateLocalPart,
-  generateUSAName, isTempmailDomain, isValidCustomName, parseRouteParam,
-  privateLinkFor, recordRecentInbox, removeRecentInbox, splitAddress,
+  BASE_DOMAINS, DEFAULT_SETTINGS, TEMPMAIL_DOMAINS, addressFor,
+  composeMailDomain, generateLocalPart, generateUSAName, isTempmailDomain,
+  isValidCustomName, parseRouteParam, privateLinkFor, recordRecentInbox,
+  removeRecentInbox, splitAddress, splitMailDomain, subdomainsFor,
   type RecentInbox, type TempAttachment, type TempMailSettings, type TempMessage,
 } from "~/lib/tempmail";
 import { cn } from "~/lib/utils";
@@ -271,52 +272,114 @@ interface StoredInbox {
   settings: TempMailSettings;
 }
 
+/** Sentinel Select key for the "None" subdomain option (plain base domain). */
+const NO_SUBDOMAIN_KEY = "none";
+
+const SELECTOR_LABEL_CLASS =
+  "text-[11px] font-semibold uppercase tracking-wider text-muted-foreground";
+
 /**
- * Domain control for the address card / Change dialog.
- * With ONE configured domain it renders as a fixed "@domain" badge (no
- * empty dropdown); with more domains in TEMPMAIL_DOMAINS it becomes a
- * HeroUI Select. It appears automatically when a second domain is added
- * to app/lib/domains.ts — no other code change needed.
+ * Domain + subdomain pickers for the Change dialog: TWO HeroUI Selects
+ * side by side — DOMAIN (a base domain from BASE_DOMAINS) and SUBDOMAIN
+ * ("None" plus the labels configured for that base in SUBDOMAINS, see
+ * app/lib/domains.ts). The pair works on the COMPOSED full mail domain
+ * ("t-mobile.mamunesim.com"), so the rest of the app keeps using one
+ * `domain` string exactly as before. Switching the base keeps the
+ * subdomain when it also exists under the new base, otherwise it
+ * resets to None; a base with no subdomains disables the subdomain
+ * Select with "None" only.
  */
-function DomainControl({
+function DomainSubdomainControl({
   domain,
   onChange,
-  fullWidth = false,
 }: {
+  /** Full composed mail domain, e.g. "t-mobile.mamunesim.com". */
   domain: string;
   onChange: (domain: string) => void;
-  fullWidth?: boolean;
 }) {
-  if (TEMPMAIL_DOMAINS.length <= 1) {
-    return (
-      <Chip size="sm" variant="soft" color="accent">
-        <Chip.Label>@{domain}</Chip.Label>
-      </Chip>
+  const parts = splitMailDomain(domain) ?? {
+    base: BASE_DOMAINS[0],
+    subdomain: null,
+  };
+  const subs = subdomainsFor(parts.base);
+
+  const handleBaseChange = (base: string) => {
+    const keep =
+      parts.subdomain && subdomainsFor(base).includes(parts.subdomain)
+        ? parts.subdomain
+        : null;
+    onChange(composeMailDomain(base, keep));
+  };
+
+  const handleSubdomainChange = (key: string) => {
+    onChange(
+      composeMailDomain(parts.base, key === NO_SUBDOMAIN_KEY ? null : key),
     );
-  }
+  };
+
   return (
-    <Select
-      selectedKey={domain}
-      onSelectionChange={(key) => {
-        if (key) onChange(String(key));
-      }}
-      aria-label="Email domain"
-      className={fullWidth ? "w-full" : "w-44 max-w-full sm:w-52"}
-    >
-      <Select.Trigger>
-        <Select.Value />
-        <Select.Indicator />
-      </Select.Trigger>
-      <Select.Popover>
-        <ListBox>
-          {TEMPMAIL_DOMAINS.map((d) => (
-            <ListBox.Item key={d} id={d} textValue={d}>
-              @{d}
-            </ListBox.Item>
-          ))}
-        </ListBox>
-      </Select.Popover>
-    </Select>
+    <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
+      <div>
+        <p className={SELECTOR_LABEL_CLASS}>DOMAIN</p>
+        <Select
+          selectedKey={parts.base}
+          onSelectionChange={(key) => {
+            if (key) handleBaseChange(String(key));
+          }}
+          aria-label="Email domain"
+          className="mt-2 w-full"
+          fullWidth
+        >
+          <Select.Trigger>
+            <Select.Value />
+            <Select.Indicator />
+          </Select.Trigger>
+          <Select.Popover>
+            <ListBox>
+              {BASE_DOMAINS.map((d) => (
+                <ListBox.Item key={d} id={d} textValue={d}>
+                  @{d}
+                </ListBox.Item>
+              ))}
+            </ListBox>
+          </Select.Popover>
+        </Select>
+      </div>
+      <div>
+        <p className={SELECTOR_LABEL_CLASS}>SUBDOMAIN</p>
+        <Select
+          selectedKey={parts.subdomain ?? NO_SUBDOMAIN_KEY}
+          onSelectionChange={(key) => {
+            if (key) handleSubdomainChange(String(key));
+          }}
+          aria-label="Email subdomain"
+          className="mt-2 w-full"
+          fullWidth
+          isDisabled={subs.length === 0}
+        >
+          <Select.Trigger>
+            <Select.Value />
+            <Select.Indicator />
+          </Select.Trigger>
+          <Select.Popover>
+            <ListBox>
+              <ListBox.Item
+                key={NO_SUBDOMAIN_KEY}
+                id={NO_SUBDOMAIN_KEY}
+                textValue="None"
+              >
+                None
+              </ListBox.Item>
+              {subs.map((s) => (
+                <ListBox.Item key={s} id={s} textValue={s}>
+                  {s}
+                </ListBox.Item>
+              ))}
+            </ListBox>
+          </Select.Popover>
+        </Select>
+      </div>
+    </div>
   );
 }
 
@@ -1192,7 +1255,7 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
             {
               id: "faq-change",
               q: "How do I change the email address?",
-              a: "Tap the Change button, type the name you want (4–30 lowercase letters and numbers) or generate a USA-style name or random code, and create the address. You can also switch the domain from the selector in the same dialog.",
+              a: "Tap the Change button, type the name you want (4–30 lowercase letters and numbers) or generate a USA-style name or random code, and create the address. You can also pick the domain and subdomain from the selectors in the same dialog.",
             },
             {
               id: "faq-what",
@@ -1310,11 +1373,12 @@ export function TempMailApp({ routeName }: { routeName?: string }) {
                   </Button>
                 </div>
 
-                <p className="mt-5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  DOMAINS
-                </p>
-                <div className="mt-2">
-                  <DomainControl domain={changeDomainSel} onChange={setChangeDomainSel} fullWidth />
+                {/* DOMAIN + SUBDOMAIN — two side-by-side selectors.
+                    changeDomainSel stays the composed full mail domain,
+                    so the preview below and "Change address" compose
+                    name@[subdomain.]domain with no further logic. */}
+                <div className="mt-5">
+                  <DomainSubdomainControl domain={changeDomainSel} onChange={setChangeDomainSel} />
                 </div>
 
                 {/* Preview of the composed address — the address itself is

@@ -1,10 +1,26 @@
 import {
+  BASE_DOMAINS,
   PRIMARY_TEMPMAIL_DOMAIN,
+  SUBDOMAINS,
   TEMPMAIL_DOMAINS,
+  composeMailDomain,
   isTempmailDomain,
+  splitMailDomain,
+  subdomainsFor,
+  type MailDomainParts,
 } from "./domains";
 
-export { TEMPMAIL_DOMAINS, PRIMARY_TEMPMAIL_DOMAIN, isTempmailDomain };
+export {
+  BASE_DOMAINS,
+  SUBDOMAINS,
+  TEMPMAIL_DOMAINS,
+  PRIMARY_TEMPMAIL_DOMAIN,
+  composeMailDomain,
+  isTempmailDomain,
+  splitMailDomain,
+  subdomainsFor,
+  type MailDomainParts,
+};
 
 /**
  * The primary tempmail domain. Kept for backward compatibility — new code
