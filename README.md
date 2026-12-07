@@ -189,6 +189,15 @@ Frontend (address generate, domain selector, private link, recents, QR) ar backe
 - Prottek product card-e direct **Order** button o ache (single-item WhatsApp order)।
 - Contact: WhatsApp +880 1337-407497 · Telegram [@mamun7497](https://t.me/mamun7497) · Facebook [Mamun Khan](https://www.facebook.com/share/1E165rZ4xG/)
 
+## Storefront & Paddle Card Checkout (v16)
+
+- **Pages:** `/product/:id` (full product page), `/cart`, `/checkout`, `/checkout/success` — cart drawer thekeo **Proceed to Checkout** button ache।
+- **Config file:** `app/lib/paddle.ts` — sob Paddle setting ek jaygay, comment-e full checklist deya ache।
+  - Client token (live) bosano ache, `PADDLE_ENV = "live"`।
+  - **`PRICE_MAP` ekhono khali** — Paddle dashboard-e product/price (USD) baniye price id (`pri_…`) bosalei oi product-er jonno card checkout on hobe। Jekhane price map nai, sekhane Buy/Checkout auto **WhatsApp**-e jay (fake price kokhono bosano hoy na)। Site-e BDT list price-i dekhay; Paddle window-te USD final amount dekhabe।
+- **Webhook:** Paddle dashboard → Developer Tools → Notifications-e `https://mamunesim.com/api/paddle/webhook` destination add korun (`transaction.completed` event), tarpor secret ta `PADDLE_WEBHOOK_SECRET`-e bosan। Paid order `MAIL_KV`-te `order:<transactionId>` key-te joma hoy।
+- **Orders dekha:** `app/lib/paddle.ts`-te `ORDERS_ACCESS_KEY`-e nijer banano lomba string bosale `GET /api/orders?key=<key>` diye paid order list paben (key khali thakle endpoint off — 404)।
+
 ## Notes
 
 - Shob price `app/lib/products.ts`-te ache — dam bodlate sudhu oi file edit kore push korlei hobe।

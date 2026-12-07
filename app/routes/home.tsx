@@ -1,13 +1,14 @@
 import { motion } from "motion/react";
 import {
-  CheckCircle2, Clock, Database, Eye, Flame, Globe, Headset, KeyRound, Lock,
-  Mail, Network, Plus, Search, ShieldCheck, ShoppingCart, Smartphone, Star,
-  Zap, type LucideIcon,
+  ArrowRight, CheckCircle2, Clock, Eye, Flame, Headset, Lock,
+  Mail, Plus, Search, ShieldCheck, ShoppingCart, Star,
+  Zap,
 } from "lucide-react";
 import * as React from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { Route } from "./+types/home";
 import { Accordion, Button, Card, Chip, Input, ListBox, Modal, Select } from "@heroui/react";
+import { ProductVisual, Stars, pseudoRating } from "~/components/product-ui";
 import { useCart } from "~/lib/cart";
 import {
   BEST_SELLERS, CATEGORIES, FLASH_DEALS, PRODUCTS, whatsappOrderLink,
@@ -48,7 +49,7 @@ function useCountdownToMidnight() {
 }
 
 /* ── Product Quick View (HeroUI Modal) ─────────────────────────────────── */
-const QuickViewContext = React.createContext<{ open: (p: Product) => void }>({
+export const QuickViewContext = React.createContext<{ open: (p: Product) => void }>({
   open: () => {},
 });
 const useQuickView = () => React.useContext(QuickViewContext);
@@ -109,6 +110,13 @@ function QuickViewModal({
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
                     Order WhatsApp-e confirm hoy — fast delivery, 24/7 support.
                   </p>
+                  <Link
+                    to={`/product/${product.id}`}
+                    onClick={onClose}
+                    className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline"
+                  >
+                    View full product details <ArrowRight className="h-4 w-4" />
+                  </Link>
                 </Modal.Body>
                 <Modal.Footer className="flex-wrap">
                   <Button
@@ -138,53 +146,10 @@ function QuickViewModal({
 }
 
 /* ── Premium product card (ShalbonMart Laravel style) ──────────────────
- * Gradient visual header per category with a frosted icon tile, badges,
+ * Gradient visual header per category (shared ProductVisual), badges,
  * quick-view button, category line, star rating, price + round add
- * button, and a full-width WhatsApp order button. */
-const CATEGORY_VISUALS: Record<Category, { gradient: string; Icon: LucideIcon }> = {
-  "eSIM": { gradient: "from-fuchsia-500 via-purple-500 to-violet-600", Icon: Smartphone },
-  "Paid Services": { gradient: "from-amber-500 to-orange-600", Icon: Zap },
-  "9Proxy": { gradient: "from-sky-500 to-blue-600", Icon: Globe },
-  "Data Proxy": { gradient: "from-teal-500 to-cyan-600", Icon: Database },
-  "HTTP IP": { gradient: "from-indigo-500 to-violet-600", Icon: Network },
-  "Special Access": { gradient: "from-rose-500 to-pink-600", Icon: KeyRound },
-  "VPN": { gradient: "from-emerald-500 to-teal-600", Icon: ShieldCheck },
-};
-
-function ProductVisual({ product, height = "h-40" }: { product: Product; height?: string }) {
-  const { gradient, Icon } = CATEGORY_VISUALS[product.category];
-  return (
-    <div className={`relative flex ${height} items-center justify-center overflow-hidden bg-gradient-to-br ${gradient}`}>
-      <span className="absolute -left-8 -top-10 h-32 w-32 rounded-full bg-white/10 blur-xl" />
-      <span className="absolute -bottom-12 -right-6 h-36 w-36 rounded-full bg-black/10 blur-xl" />
-      <Icon className="absolute -bottom-4 -right-3 h-24 w-24 rotate-12 text-white/15" />
-      <span className="relative flex h-16 w-16 items-center justify-center rounded-[1.25rem] bg-white/20 text-white shadow-lg ring-1 ring-white/30 backdrop-blur-sm transition duration-500 group-hover:scale-110">
-        <Icon className="h-8 w-8" />
-      </span>
-    </div>
-  );
-}
-
-/** Deterministic display rating from the product id (like the Laravel
- * storefront cards) so every card shows a stable, plausible rating. */
-function pseudoRating(id: string): { rating: number; reviews: number } {
-  const n = [...id].reduce((a, c) => a + c.charCodeAt(0), 0);
-  return { rating: 4.5 + (n % 5) / 10, reviews: 18 + ((n * 37) % 220) };
-}
-
-function Stars({ value }: { value: number }) {
-  return (
-    <span className="flex items-center gap-0.5" aria-label={`Rated ${value.toFixed(1)} out of 5`}>
-      {[1, 2, 3, 4, 5].map((i) => (
-        <Star
-          key={i}
-          className={i <= Math.round(value) ? "h-3.5 w-3.5 fill-amber-400 text-amber-400" : "h-3.5 w-3.5 text-zinc-300 dark:text-zinc-600"}
-        />
-      ))}
-    </span>
-  );
-}
-
+ * button, and a full-width WhatsApp order button. The visual and title
+ * link through to the full product page at /product/:id. */
 export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
   const { add, setOpen } = useCart();
   const quickView = useQuickView();
@@ -201,9 +166,11 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
       transition={{ duration: 0.35, delay: Math.min(index * 0.04, 0.3) }}
       className="h-full"
     >
-      <Card className="group flex h-full flex-col overflow-hidden p-0 transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-primary/15">
+      <Card className="group flex h-full flex-col overflow-hidden p-0 transition-all duration-300 hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-primary/20">
         <div className="relative">
-          <ProductVisual product={product} />
+          <Link to={`/product/${product.id}`} aria-label={`View ${product.name}`} className="block">
+            <ProductVisual product={product} />
+          </Link>
           <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5">
             {product.bestSeller && (
               <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-zinc-900 shadow">
@@ -232,7 +199,11 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
           <small className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             {product.category}
           </small>
-          <h3 className="line-clamp-2 min-h-10 text-sm font-semibold leading-snug">{product.name}</h3>
+          <h3 className="line-clamp-2 min-h-10 text-sm font-semibold leading-snug">
+            <Link to={`/product/${product.id}`} className="transition-colors hover:text-primary">
+              {product.name}
+            </Link>
+          </h3>
           <span className="flex items-center gap-1.5">
             <Stars value={rating} />
             <small className="text-xs text-muted-foreground">
@@ -265,6 +236,60 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
         </Card.Content>
       </Card>
     </motion.div>
+  );
+}
+
+/* ── Shop by category — gradient tiles linking into the catalog ─────── */
+function CategoryShowcase() {
+  return (
+    <section className="mx-auto max-w-7xl px-3 pb-2 pt-10 sm:px-6 sm:pt-14">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3 sm:mb-8">
+        <div>
+          <h2 className="text-2xl font-extrabold tracking-tight sm:text-4xl">Shop by Category</h2>
+          <p className="mt-2 text-sm text-muted-foreground sm:text-base">
+            Jeta dorkar seta beche nin — prottek category-te original products.
+          </p>
+        </div>
+        <Link
+          to="/#products"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline"
+        >
+          All products <ArrowRight className="h-4 w-4" />
+        </Link>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 xl:grid-cols-4">
+        {CATEGORIES.map((c, i) => {
+          const count = PRODUCTS.filter((p) => p.category === c).length;
+          const sample = PRODUCTS.find((p) => p.category === c)!;
+          return (
+            <motion.div
+              key={c}
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: "-40px" }}
+              transition={{ duration: 0.35, delay: Math.min(i * 0.05, 0.3) }}
+            >
+              <Link
+                to={`/?category=${encodeURIComponent(c)}#products`}
+                className="group block overflow-hidden rounded-3xl shadow-md transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-primary/20"
+                aria-label={`Shop ${c} products`}
+              >
+                <ProductVisual product={sample} height="h-28 sm:h-32" iconSize="h-12 w-12" />
+                <div className="flex items-center justify-between gap-2 bg-card px-4 py-3">
+                  <div>
+                    <p className="text-sm font-bold leading-tight sm:text-base">{c}</p>
+                    <p className="text-xs text-muted-foreground">{count} products</p>
+                  </div>
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary transition group-hover:bg-primary group-hover:text-primary-foreground">
+                    <ArrowRight className="h-4 w-4" />
+                  </span>
+                </div>
+              </Link>
+            </motion.div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -383,8 +408,20 @@ function FlashDeals() {
 type SortKey = "featured" | "price-asc" | "price-desc";
 
 function Catalog() {
+  const [searchParams] = useSearchParams();
+  const paramCategory = searchParams.get("category");
   const [query, setQuery] = React.useState("");
-  const [category, setCategory] = React.useState<Category | "All">("All");
+  const [category, setCategory] = React.useState<Category | "All">(
+    paramCategory && (CATEGORIES as string[]).includes(paramCategory)
+      ? (paramCategory as Category)
+      : "All",
+  );
+  // Category showcase cards link here with ?category=… — follow changes.
+  React.useEffect(() => {
+    if (paramCategory && (CATEGORIES as string[]).includes(paramCategory)) {
+      setCategory(paramCategory as Category);
+    }
+  }, [paramCategory]);
   const [sort, setSort] = React.useState<SortKey>("featured");
   const filtered = PRODUCTS.filter((p) => {
     const matchCategory = category === "All" || p.category === category;
@@ -481,7 +518,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Payment kivabe korbo?",
-    a: "Website-e online payment nai — order confirm korar somoy WhatsApp chat-ei payment-er bistarito deya hobe. Order na diye age kichu pathanor dorkar nai.",
+    a: "Cart theke Checkout page-e giye card diye online payment korte parben (secure Paddle checkout — jekhane product-er jonno available). Nahole Checkout on WhatsApp diye order confirm korun, payment-er bistarito WhatsApp chat-ei deya hobe. Order na diye age kichu pathanor dorkar nai.",
   },
   {
     q: "eSIM gula ki original? Validity koto?",
@@ -545,6 +582,8 @@ export default function Home() {
       {/* Hero */}
       <section className="relative overflow-hidden">
         <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-[42rem] max-w-full -translate-x-1/2 rounded-full bg-primary/25 blur-3xl" />
+        <div className="pointer-events-none absolute -left-40 top-40 h-72 w-72 rounded-full bg-fuchsia-500/15 blur-3xl" />
+        <div className="pointer-events-none absolute -right-40 top-64 h-72 w-72 rounded-full bg-violet-500/15 blur-3xl" />
         <div className="relative mx-auto max-w-7xl px-3 pb-12 pt-10 text-center sm:px-6 sm:pb-16 sm:pt-20">
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
             <motion.img
@@ -562,7 +601,11 @@ export default function Home() {
               <Chip.Label>#1 Top Rated eSIM Seller</Chip.Label>
             </Chip>
             <h1 className="mx-auto max-w-3xl text-[clamp(1.75rem,7.5vw,2.5rem)] font-black leading-[1.15] tracking-tight sm:text-6xl sm:leading-tight">
-              Premium <span className="text-primary">eSIM</span>, IP & VPN —
+              Premium{" "}
+              <span className="bg-gradient-to-r from-fuchsia-500 via-primary to-pink-500 bg-clip-text text-transparent">
+                eSIM, IP & VPN
+              </span>{" "}
+              —
               <span className="block">ek website-ei sob</span>
             </h1>
             <p className="mx-auto mt-4 max-w-2xl text-sm text-muted-foreground sm:mt-5 sm:text-lg">
@@ -592,6 +635,18 @@ export default function Home() {
                 </span>
               ))}
             </div>
+            {/* Category quick pills */}
+            <div className="mt-6 flex flex-wrap justify-center gap-2">
+              {CATEGORIES.map((c) => (
+                <Link
+                  key={c}
+                  to={`/?category=${encodeURIComponent(c)}#products`}
+                  className="rounded-full border border-border bg-card/60 px-3.5 py-1.5 text-xs font-semibold text-muted-foreground backdrop-blur transition hover:border-primary/50 hover:text-primary"
+                >
+                  {c}
+                </Link>
+              ))}
+            </div>
             {/* Trust stats */}
             <div className="mx-auto mt-8 grid max-w-xl grid-cols-3 gap-2 sm:mt-10 sm:gap-3">
               {[
@@ -601,7 +656,7 @@ export default function Home() {
               ].map((s) => (
                 <div
                   key={s.l}
-                  className="rounded-2xl border border-border bg-card/60 px-2 py-3 sm:py-4"
+                  className="rounded-2xl border border-primary/25 bg-gradient-to-b from-primary/10 to-card/60 px-2 py-3 shadow-sm backdrop-blur sm:py-4"
                 >
                   <p className="text-xl font-black text-primary sm:text-2xl">{s.v}</p>
                   <p className="mt-0.5 text-[11px] font-medium text-muted-foreground sm:text-xs">
@@ -614,6 +669,7 @@ export default function Home() {
         </div>
       </section>
 
+      <CategoryShowcase />
       <BestSellers />
       <FlashDeals />
       <Catalog />

@@ -15,6 +15,7 @@ interface CartContextValue {
   isOpen: boolean;
   setOpen: (open: boolean) => void;
   add: (product: Product) => void;
+  addQty: (product: Product, qty: number) => void;
   remove: (productId: string) => void;
   setQty: (productId: string, qty: number) => void;
   clear: () => void;
@@ -72,6 +73,16 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
               i.productId === product.id ? { ...i, qty: i.qty + 1 } : i,
             );
           return [...prev, { productId: product.id, qty: 1 }];
+        }),
+      addQty: (product, qty) =>
+        setItems((prev) => {
+          const n = Math.max(1, Math.floor(qty) || 1);
+          const found = prev.find((i) => i.productId === product.id);
+          if (found)
+            return prev.map((i) =>
+              i.productId === product.id ? { ...i, qty: i.qty + n } : i,
+            );
+          return [...prev, { productId: product.id, qty: n }];
         }),
       remove: (productId) =>
         setItems((prev) => prev.filter((i) => i.productId !== productId)),

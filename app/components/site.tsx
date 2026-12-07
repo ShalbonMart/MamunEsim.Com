@@ -294,6 +294,7 @@ export function Footer() {
           <ul className="space-y-2 text-muted-foreground">
             <li><Link className="hover:text-primary" to="/">Home</Link></li>
             <li><Link className="hover:text-primary" to="/#products">Products</Link></li>
+            <li><Link className="hover:text-primary" to="/cart">Your Cart</Link></li>
             <li><Link className="hover:text-primary" to="/#flash-deals">Flash Deals</Link></li>
             <li><Link className="hover:text-primary" to="/tempmail">Temporary Mail</Link></li>
             <li><Link className="hover:text-primary" to="/#faq">FAQ</Link></li>
@@ -354,6 +355,7 @@ export function Footer() {
 
 export function CartDrawer() {
   const { items, isOpen, setOpen, setQty, remove, total, productFor, checkoutLink, clear } = useCart();
+  const navigate = useNavigate();
   return (
     <Drawer isOpen={isOpen} onOpenChange={setOpen}>
       <Drawer.Backdrop>
@@ -363,7 +365,7 @@ export function CartDrawer() {
             <Drawer.Header>
               <Drawer.Heading>Your Cart</Drawer.Heading>
               <p className="mt-1 text-sm text-muted-foreground">
-                Order confirm korte checkout-e tap korun — puro order WhatsApp-e chole jabe.
+                Checkout-e giye card-e pay korun, ba WhatsApp-e order confirm korun.
               </p>
             </Drawer.Header>
             <Drawer.Body className="flex-1 space-y-3 overflow-y-auto">
@@ -380,7 +382,13 @@ export function CartDrawer() {
                   <div key={item.productId} className="rounded-2xl border border-border bg-background/50 p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-sm font-semibold leading-snug">{p.name}</p>
+                        <Link
+                          to={`/product/${p.id}`}
+                          onClick={() => setOpen(false)}
+                          className="text-sm font-semibold leading-snug transition-colors hover:text-primary"
+                        >
+                          {p.name}
+                        </Link>
                         <Chip size="sm" variant="soft" className="mt-1.5">
                           <Chip.Label>{p.category}</Chip.Label>
                         </Chip>
@@ -418,14 +426,37 @@ export function CartDrawer() {
                 <Button
                   size="lg"
                   fullWidth
+                  className="bg-gradient-to-r from-fuchsia-600 to-pink-600 font-semibold text-white shadow-lg shadow-fuchsia-600/30 hover:opacity-95"
+                  onPress={() => {
+                    setOpen(false);
+                    navigate("/checkout");
+                  }}
+                >
+                  Proceed to Checkout
+                </Button>
+                <Button
+                  size="lg"
+                  fullWidth
                   className="bg-[#22c55e] font-semibold text-white shadow-lg shadow-green-500/25 hover:bg-[#1eb856]"
                   onPress={() => window.open(checkoutLink(), "_blank", "noreferrer")}
                 >
                   Checkout on WhatsApp
                 </Button>
-                <Button variant="ghost" onPress={clear}>
-                  Clear cart
-                </Button>
+                <div className="flex items-center justify-between">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onPress={() => {
+                      setOpen(false);
+                      navigate("/cart");
+                    }}
+                  >
+                    View cart page
+                  </Button>
+                  <Button variant="ghost" size="sm" onPress={clear}>
+                    Clear cart
+                  </Button>
+                </div>
               </Drawer.Footer>
             )}
           </Drawer.Dialog>
