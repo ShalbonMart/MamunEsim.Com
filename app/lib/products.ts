@@ -33,6 +33,7 @@ export const CATEGORIES: Category[] = [
 export const PRODUCTS: Product[] = [
   // ── eSIM ──────────────────────────────────────────────────────────────
   { id: "att-5g-physical", name: "AT&T 5G Physical E-SIM", category: "eSIM", price: 5000, detail: "5G physical eSIM · 5GB data" },
+  { id: "att-esim-5gb", name: "AT&T 5GB E-SIM", category: "eSIM", price: 5000, detail: "eSIM · 5GB data, unlimited text & calls, 1 month" },
   { id: "tmobile-esim", name: "Original T-Mobile E-SIM", category: "eSIM", price: 5000, detail: "Original eSIM · Without replacement · 5GB, unlimited text & calls, 1 month", bestSeller: true },
   { id: "lyca-online", name: "Lyca Online E-SIM", category: "eSIM", price: 2000, detail: "Online eSIM", flashDeal: true },
   { id: "wireless-esim", name: "Wireless E-SIM", category: "eSIM", price: 2500, detail: "Online eSIM" },
@@ -57,7 +58,7 @@ export const PRODUCTS: Product[] = [
   { id: "data-proxy-10gb", name: "Data Proxy — 10GB", category: "Data Proxy", price: 2400, detail: "Data proxy · 10GB" },
 
   // ── HTTP IP — 1 Month ─────────────────────────────────────────────────
-  { id: "http-172-tmobile", name: "172× T-Mobile HTTP Mega Bump IP", category: "HTTP IP", price: 2250, detail: "HTTP IP · 1 month · 172× T-Mobile", bestSeller: true },
+  { id: "http-172-tmobile", name: "172× T-Mobile HTTP Mega Bump IP", category: "HTTP IP", price: 2250, detail: "HTTP IP · 1 month · Mega Bump · Best IP, no ban issue", bestSeller: true },
   { id: "http-12-att", name: "12× AT&T HTTP IP", category: "HTTP IP", price: 2250, detail: "HTTP IP · 1 month · 12× AT&T" },
   { id: "http-67-spectrum", name: "67× Spectrum HTTP IP", category: "HTTP IP", price: 1250, detail: "HTTP IP · 1 month · 67× Spectrum" },
   { id: "http-64", name: "64× HTTP IP", category: "HTTP IP", price: 1250, detail: "HTTP IP · 1 month · 64×" },
@@ -66,7 +67,7 @@ export const PRODUCTS: Product[] = [
   { id: "rdp-256", name: "RDP (256 GB)", category: "HTTP IP", price: 2250, detail: "RDP · 256 GB · 1 month" },
 
   // ── Special Access ────────────────────────────────────────────────────
-  { id: "mega-btc-paid", name: "Mega BTC Paid", category: "Special Access", price: 3500, detail: "Special access · Mega BTC Paid" },
+  { id: "mega-btc-paid", name: "Mega BTC Paid", category: "Special Access", price: 3500, detail: "Special access · BTC / Ethereum payment" },
   { id: "disvusocks", name: "Disvusocks IP", category: "Special Access", price: 1500, detail: "Special access IP" },
   { id: "betasocks", name: "Betasocks IP", category: "Special Access", price: 1500, detail: "Special access IP" },
 
